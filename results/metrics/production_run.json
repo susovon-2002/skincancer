@@ -1,0 +1,97 @@
+{
+  "started_at": "2026-12-10T14:25:02.452210+00:00",
+  "preflight": {
+    "dataset_images": 10015,
+    "metadata_rows": 10015,
+    "split_sizes": {
+      "train": 7153,
+      "validation": 1431,
+      "test": 1431
+    },
+    "patient_independence_guaranteed": false,
+    "free_disk_gb": 208.31,
+    "available_ram_gb": 2.48
+  },
+  "stages": {
+    "efficientnetb0": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\efficientnetb0.log",
+      "finished_at": "2026-12-10T19:50:41.498041+00:00"
+    },
+    "xgboost_deep": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\xgboost_deep.log",
+      "finished_at": "2026-12-10T20:33:08.048668+00:00"
+    },
+    "mobilenetv3": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\mobilenetv3.log",
+      "finished_at": "2026-12-10T20:24:52.543362+00:00"
+    },
+    "optimization": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\optimization.log",
+      "finished_at": "2026-12-10T20:40:38.449810+00:00"
+    },
+    "svm_rbf": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\svm_rbf.log",
+      "finished_at": "2026-12-10T20:59:53.781143+00:00"
+    },
+    "random_forest": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\random_forest.log",
+      "finished_at": "2026-12-10T21:01:39.097563+00:00"
+    },
+    "cnn": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\cnn.log",
+      "finished_at": "2026-12-10T21:49:29.084245+00:00"
+    },
+    "densenet121": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\densenet121.log",
+      "finished_at": "2026-12-11T19:37:46.558489+00:00"
+    },
+    "ensemble": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\ensemble.log",
+      "finished_at": "2026-12-11T19:38:16.657071+00:00"
+    },
+    "evaluate": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\evaluate.log",
+      "finished_at": "2026-12-11T19:40:47.185267+00:00"
+    },
+    "verify_inference": {
+      "status": "complete",
+      "exit_code": 0,
+      "log": "logs\\production\\verify_inference.log",
+      "finished_at": "2026-12-11T19:43:09.312164+00:00"
+    }
+  },
+  "order": [
+    "efficientnetb0",
+    "mobilenetv3",
+    "xgboost_deep",
+    "optimization",
+    "svm_rbf",
+    "random_forest",
+    "cnn",
+    "densenet121",
+    "ensemble",
+    "evaluate",
+    "verify_inference"
+  ],
+  "updated_at": "2026-12-11T19:43:09.318123+00:00"
+}

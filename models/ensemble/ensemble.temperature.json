@@ -1,0 +1,14 @@
+{
+  "method": "scalar temperature scaling",
+  "fit_split": "validation",
+  "class_order": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "temperature": 0.6563994150236563
+}

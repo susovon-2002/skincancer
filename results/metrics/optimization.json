@@ -1,0 +1,13 @@
+{
+  "model": "svm_rbf",
+  "selection_data": "training partition only, grouped 3-fold CV",
+  "objective": "macro F1",
+  "best_score": 0.3324793420501297,
+  "best_params": {
+    "C": 0.8468008575248331,
+    "gamma": "scale"
+  },
+  "trials": 2,
+  "test_partition_used": false,
+  "validation_partition_used": false
+}

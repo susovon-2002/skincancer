@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+features/
+logs/
+*.tmp
+backups/
+.application_upgrade_v2_backup/
+archive (3).zip
+results/**/*.sqlite3
+results/**/*.db
+results/reports/
+results/metrics/smoke_*
+results/predictions/validation_smoke_*
+results/training_history/smoke/
+.streamlit/secrets.toml
+models/smoke/
+checkpoints/smoke/

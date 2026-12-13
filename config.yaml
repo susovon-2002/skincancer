@@ -1,0 +1,24 @@
+project:
+  name: DermaScan AI
+  seed: 42
+  classes: [akiec, bcc, bkl, df, mel, nv, vasc]
+data:
+  root: dataset/HAM10000
+  image_size: 224
+  test_fraction: 0.15
+  validation_fraction: 0.15
+  duplicate_phash_distance: 4
+training:
+  cpu_batch_size: 8
+  gpu_batch_size: 16
+  head_epochs: 15
+  finetune_epochs: 10
+  learning_rate: 0.001
+  finetune_learning_rate: 0.00001
+  early_stopping_patience: 5
+  max_workers: 4
+  selection_metric: validation_macro_f1
+inference:
+  uncertainty_threshold: 0.55
+  max_upload_mb: 10
+  save_history_by_default: false

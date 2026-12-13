@@ -1,0 +1,103 @@
+{
+  "selected": "ensemble",
+  "artifact": "D:\\BODY\\models\\ensemble\\ensemble.json",
+  "kind": "probability_ensemble",
+  "selected_on": "validation only",
+  "class_order": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "members": [
+    {
+      "name": "xgboost_deep",
+      "path": "ml/xgboost_deep.joblib",
+      "kind": "hybrid",
+      "weight": 0.5
+    },
+    {
+      "name": "mobilenetv3",
+      "path": "dl/mobilenetv3.keras",
+      "kind": "dl",
+      "weight": 0.5
+    }
+  ],
+  "validation_metrics": {
+    "macro_f1": 0.5302876664867381,
+    "balanced_accuracy": 0.5871706432372282,
+    "melanoma_sensitivity": 0.44025157232704404,
+    "per_class_recall": {
+      "akiec": 0.723404255319149,
+      "bcc": 0.6486486486486487,
+      "bkl": 0.445859872611465,
+      "df": 0.25,
+      "mel": 0.44025157232704404,
+      "nv": 0.8401253918495298,
+      "vasc": 0.7619047619047619
+    }
+  },
+  "calibration": "ensemble/ensemble.temperature.json",
+  "blend_candidates": {
+    "top_2_uniform": {
+      "members": [
+        "xgboost_deep",
+        "mobilenetv3"
+      ],
+      "macro_f1": 0.5302876664867381,
+      "balanced_accuracy": 0.5871706432372282,
+      "melanoma_sensitivity": 0.44025157232704404,
+      "per_class_recall": {
+        "akiec": 0.723404255319149,
+        "bcc": 0.6486486486486487,
+        "bkl": 0.445859872611465,
+        "df": 0.25,
+        "mel": 0.44025157232704404,
+        "nv": 0.8401253918495298,
+        "vasc": 0.7619047619047619
+      }
+    },
+    "top_3_uniform": {
+      "members": [
+        "xgboost_deep",
+        "mobilenetv3",
+        "densenet121"
+      ],
+      "macro_f1": 0.4970336872260391,
+      "balanced_accuracy": 0.5741026229543962,
+      "melanoma_sensitivity": 0.39622641509433965,
+      "per_class_recall": {
+        "akiec": 0.7446808510638298,
+        "bcc": 0.527027027027027,
+        "bkl": 0.39490445859872614,
+        "df": 0.3125,
+        "mel": 0.39622641509433965,
+        "nv": 0.8338557993730408,
+        "vasc": 0.8095238095238095
+      }
+    },
+    "top_4_uniform": {
+      "members": [
+        "xgboost_deep",
+        "mobilenetv3",
+        "densenet121",
+        "svm_rbf"
+      ],
+      "macro_f1": 0.5203469638603778,
+      "balanced_accuracy": 0.5401245723674132,
+      "melanoma_sensitivity": 0.33962264150943394,
+      "per_class_recall": {
+        "akiec": 0.723404255319149,
+        "bcc": 0.4864864864864865,
+        "bkl": 0.4267515923566879,
+        "df": 0.1875,
+        "mel": 0.33962264150943394,
+        "nv": 0.9028213166144201,
+        "vasc": 0.7142857142857143
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "image_id": "ISIC_0026769",
+  "model": "cnn",
+  "input_shape": [
+    224,
+    224,
+    3
+  ],
+  "gradcam_shape": [
+    28,
+    28
+  ],
+  "gradcam_plus_shape": [
+    28,
+    28
+  ],
+  "gradcam_finite": true,
+  "gradcam_plus_finite": true,
+  "gradcam_nonzero": true,
+  "gradcam_plus_nonzero": true
+}

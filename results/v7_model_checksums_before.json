@@ -1,0 +1,162 @@
+[
+  {
+    "path": "models/dl/cnn.keras",
+    "bytes": 5598640,
+    "sha256": "EE3CE92CE2D55C751638E2C56B19A9A5426F949C273370B9DDEC13B1ACC8E9EA"
+  },
+  {
+    "path": "models/dl/cnn.temperature.json",
+    "bytes": 224,
+    "sha256": "689C9861E186F5AB693D63F4D2D318255744F85377CEDCEA3F7B8DD66BEF2488"
+  },
+  {
+    "path": "models/dl/cnn_head_best.keras",
+    "bytes": 5598640,
+    "sha256": "EE3CE92CE2D55C751638E2C56B19A9A5426F949C273370B9DDEC13B1ACC8E9EA"
+  },
+  {
+    "path": "models/dl/densenet121.keras",
+    "bytes": 37825335,
+    "sha256": "FACC81000F733F7B5811005C41F8BACB3E5FE0B465A58277F46540C0A17EB796"
+  },
+  {
+    "path": "models/dl/densenet121.temperature.json",
+    "bytes": 224,
+    "sha256": "5DE84F7D1C744564CBBF8A647C9714DB0F1CAB8FBBB29338061D5E298186E889"
+  },
+  {
+    "path": "models/dl/densenet121_finetune_best.keras",
+    "bytes": 37825335,
+    "sha256": "FACC81000F733F7B5811005C41F8BACB3E5FE0B465A58277F46540C0A17EB796"
+  },
+  {
+    "path": "models/dl/densenet121_head_best.keras",
+    "bytes": 32773071,
+    "sha256": "8BB646241E76855FA2429141E51C42780FFBB7C4A9EF843E100FAD2547D9C453"
+  },
+  {
+    "path": "models/dl/efficientnetb0.keras",
+    "bytes": 20991244,
+    "sha256": "55F62E1FBC88471334F8D8A4B845D8497FA7E2D2ACC16FDA325257A479F8BF4D"
+  },
+  {
+    "path": "models/dl/efficientnetb0.temperature.json",
+    "bytes": 224,
+    "sha256": "A6BFF8EFD8B70CC59536AE45E2677FE06F96437F8B3A4A1EAF799DA7708F1ECB"
+  },
+  {
+    "path": "models/dl/efficientnetb0_finetune_best.keras",
+    "bytes": 32869067,
+    "sha256": "8A99A9EF691AF9BA4853B9D45B75679063C7E7704BD4EF1BD53F133306A9FB34"
+  },
+  {
+    "path": "models/dl/efficientnetb0_head_best.keras",
+    "bytes": 20991244,
+    "sha256": "55F62E1FBC88471334F8D8A4B845D8497FA7E2D2ACC16FDA325257A479F8BF4D"
+  },
+  {
+    "path": "models/dl/mobilenetv3.keras",
+    "bytes": 10670413,
+    "sha256": "D2D61A82F0C2BA2BA34D67CB7CAA69A98B4324C52D6C279C564FD8C902020A60"
+  },
+  {
+    "path": "models/dl/mobilenetv3.temperature.json",
+    "bytes": 224,
+    "sha256": "67D0C6BAFC164562E2DEE556D1F4AAD5498FDD3281779AC9F37BBA3404F37F51"
+  },
+  {
+    "path": "models/dl/mobilenetv3_finetune_best.keras",
+    "bytes": 10670413,
+    "sha256": "D2D61A82F0C2BA2BA34D67CB7CAA69A98B4324C52D6C279C564FD8C902020A60"
+  },
+  {
+    "path": "models/dl/mobilenetv3_head_best.keras",
+    "bytes": 6110647,
+    "sha256": "FB58470173297FCFF35B4D523C14B3D48293B64F2215B18AC55FE499AB07B4C9"
+  },
+  {
+    "path": "models/ensemble/ensemble.json",
+    "bytes": 2621,
+    "sha256": "E360659A5694FA576B9ECF38319AEFB2CC5DEB939641BFCC17EB9F560DEAADE1"
+  },
+  {
+    "path": "models/ensemble/ensemble.temperature.json",
+    "bytes": 224,
+    "sha256": "2C72F62A92011C5B5615B17D31AEB6560BDEF787D4B18055031FA7C67DD8A057"
+  },
+  {
+    "path": "models/ml/random_forest.joblib",
+    "bytes": 71635169,
+    "sha256": "F0EEC7E8882EC38B1424401CA16B123728D53276B06FD96CCDB029DDBA6C394A"
+  },
+  {
+    "path": "models/ml/random_forest.temperature.json",
+    "bytes": 224,
+    "sha256": "608F1FAA75AEDDC23AF1F77899FC3AFCB93D7389AE59C18DF183AAC38900CD17"
+  },
+  {
+    "path": "models/ml/svm_rbf.joblib",
+    "bytes": 98419833,
+    "sha256": "507CE1F8337A21D5FFA8D6E00C89CED284E6BEC560A0395C73FEAEB16B3C7DCE"
+  },
+  {
+    "path": "models/ml/svm_rbf.temperature.json",
+    "bytes": 223,
+    "sha256": "3078BA1E63193388772BA38E5D75CE8CDF260B0671B87221450495D4D49EF1E3"
+  },
+  {
+    "path": "models/ml/xgboost_deep.joblib",
+    "bytes": 2744393,
+    "sha256": "586E36228053544843C05117BFB1910C5B79229D2E9DC1796633FC02D3C460CD"
+  },
+  {
+    "path": "models/ml/xgboost_deep.temperature.json",
+    "bytes": 224,
+    "sha256": "F46734FEAA7C4108E46CA954925E28E50CC3B2964C777D8832AD40CE310BAF4B"
+  },
+  {
+    "path": "models/registry/class_mapping.json",
+    "bytes": 391,
+    "sha256": "3A12BBCE98B5D38B2C3A2F751A73283C181EAE5074BE8834A0B850B7677C6263"
+  },
+  {
+    "path": "models/registry/model_registry.json",
+    "bytes": 7533,
+    "sha256": "4D8858E45F61353FFA310B8F530C1A6205C51E628DBC6FA636E54CEA387F8563"
+  },
+  {
+    "path": "models/smoke/dl/cnn.keras",
+    "bytes": 5598640,
+    "sha256": "561754DC5DEB42EC195BD96368EEFEB00364128F34330B1BC0E0E806529F04FC"
+  },
+  {
+    "path": "models/smoke/dl/cnn_head_best.keras",
+    "bytes": 5598640,
+    "sha256": "561754DC5DEB42EC195BD96368EEFEB00364128F34330B1BC0E0E806529F04FC"
+  },
+  {
+    "path": "models/smoke/ml/extra_trees.joblib",
+    "bytes": 1079178,
+    "sha256": "4C80F84D795A9AFAA8F3B67BE73C659CA1E43DC9BE950D30EE889642F945D6C2"
+  },
+  {
+    "path": "models/smoke/ml/logistic_regression.joblib",
+    "bytes": 169849,
+    "sha256": "8B01E584F37A1ABAC3F74CBEB0E8DF105CB66B833785A8924B8F3DB86AC8EC3D"
+  },
+  {
+    "path": "models/smoke/ml/random_forest.joblib",
+    "bytes": 653436,
+    "sha256": "B77CEAE5353823A0C11B234CCAAE417ABBA4B4AA9CE6BC5222260E435E4B1EA5"
+  },
+  {
+    "path": "models/smoke/ml/svm_rbf.joblib",
+    "bytes": 494601,
+    "sha256": "EE1B0880731DF9921FF7804410037757BC598D5B6A81095C942B6CEC1AF65C43"
+  },
+  {
+    "path": "models/smoke/ml/xgboost.joblib",
+    "bytes": 1281084,
+    "sha256": "58E2A74CCF3C2A9E2FD17E54595B47F889392C51B6C6A10366D7C7FB796763D6"
+  }
+]
