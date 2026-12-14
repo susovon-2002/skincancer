@@ -1,5 +1,11 @@
 # DermaScan AI
 
+## Streamlit Community Cloud
+
+The production inference environment uses Python 3.11. Select **Python 3.11** in Streamlit Community Cloud's **Advanced settings** before deploying this repository's `main` branch with `app.py` as the entrypoint. The root `requirements.txt` is pinned to the compatible CPU inference stack, and `packages.txt` supplies the required Linux OpenMP runtime. Community Cloud does not infer its Python version from `.python-version`; that file is for local development. If an app was created with Python 3.14, delete and redeploy it to select Python 3.11. See [DEPLOYMENT.md](DEPLOYMENT.md) for the compatibility report, verification commands, memory guidance, and limitations.
+
+For local development, `.python-version` records Python 3.11.9. Create an environment with `py -3.11 -m venv .venv` on Windows, or `python3.11 -m venv .venv` on Linux/macOS, then install `requirements.txt` for inference. Use `requirements-dev.txt` for the development and test environment.
+
 ## V3 research workspace
 
 Launch the local Streamlit application from the project directory:

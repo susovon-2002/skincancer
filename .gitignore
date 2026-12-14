@@ -1,4 +1,8 @@
 .venv/
+.venv*/
+venv/
+.cache-cloud-py311/
+.tmp-cloud-py311/
 __pycache__/
 *.py[cod]
 .pytest_cache/
