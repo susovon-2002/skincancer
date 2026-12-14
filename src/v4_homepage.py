@@ -26,9 +26,6 @@ from src.config import CLASS_CODES, CLASS_NAMES, MODELS, RESULTS
 from src.accuracy_explainer import explain_metric
 from src.disease_knowledge import get_disease_knowledge
 from src.disease_reasoning import summarize_result, validate_reasoning
-from src.disease_visualization import (build_dataset_demographic_figures, build_figures,
-                                       class_error_analysis, load_evaluation)
-from src.disease_report import build_reports
 from src.image_analysis import (abcde_descriptors, color_texture_features, decode_image,
                                 dermoscopy_transform, image_quality_metrics, segment_lesion)
 from src.ham_metadata import match_ham10000_metadata
@@ -735,6 +732,7 @@ def v4_homepage():
         st.caption(f"Calibration: {result.get('calibration_status','Unavailable')} · agreement requires the optional sequential model comparison below.")
         st.caption("A non-rejected result is not diagnostic certainty and does not rule out disease.")
 
+    from src.disease_visualization import build_figures, class_error_analysis, load_evaluation
     evaluation=load_evaluation()
     predicted_code=result.get("predicted_code")
     error_analysis=class_error_analysis(evaluation,predicted_code) if predicted_code else {"available":False,"reason":"No predicted category."}
@@ -772,7 +770,8 @@ def v4_homepage():
     confidence_threshold,margin_threshold,entropy_fraction=summarize_uncertainty.__defaults__
     st.write(f"**Uncertainty rule:** flag when top score is below {confidence_threshold:.2f}, top-two margin below {margin_threshold:.2f}, or normalized entropy exceeds {entropy_fraction:.2f}. This run's observed score/margin/entropy are {float(unc.get('max_probability',result.get('probability',0))):.3f} / {float(unc.get('top_two_margin',0)):.3f} / {float(unc.get('entropy',0)):.3f} nats; rejection was {'triggered' if result.get('uncertain') else 'not triggered'}. {explain_metric('uncertainty')}")
 
-    figures=build_figures(evaluation,result.get("probabilities",{}),predicted_code) if evaluation.get("available") else {}
+    figures=build_figures(evaluation,result.get("probabilities",{}),predicted_code,
+                          include_secondary=report_mode=="Advanced Research Mode") if evaluation.get("available") else {}
     if figures:
         exam["graph_explanations"]={key:interpret_figure(fig,data_source="Saved held-out test predictions" if key not in {"top_three","current_scores","current_uncertainty"} else "Current production model output",limitation="Cohort or image pixel/model-score summary only; no chart is a diagnosis or personal clinical risk estimate.") for key,fig in figures.items() if hasattr(fig,"to_dict")}
         st.markdown("#### Main classification graph")
@@ -1001,6 +1000,7 @@ def v4_homepage():
                 report_images["Grad-CAM overlay"]=_png(exp["overlay"])
                 report_images["Grad-CAM++ overlay"]=_png(exp["overlay_plus"])
         try:
+            from src.disease_report import build_reports
             exam["pdf"],exam["docx"]=build_reports(exam=report_exam,evaluation=evaluation,knowledge=knowledge,sections=download_sections,findings=download_findings,images=report_images,graph_explanations=exam.get("graph_explanations"))
             exam["report_signature"]=signature; exam["errors"].pop("report",None)
         except Exception as exc:

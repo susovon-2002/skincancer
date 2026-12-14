@@ -3,26 +3,52 @@ from __future__ import annotations
 from pathlib import Path
 import time
 import json
-from functools import lru_cache
 import numpy as np
+import streamlit as st
 from .config import CLASS_CODES, CLASS_NAMES, MODELS
 from .preprocessing import load_rgb, image_quality
 from .uncertainty import summarize_uncertainty
 from .calibration import apply_temperature
 
 
-@lru_cache(maxsize=1)
+@st.cache_resource(max_entries=1, show_spinner="Loading requested research model…")
 def _load_deep_encoder(path: str,modified_ns: int):
     try: import tensorflow as tf
     except ImportError as exc: raise RuntimeError("TensorFlow is required for the EfficientNet embedding model") from exc
     encoder_path=Path(path)
     if not encoder_path.exists(): raise FileNotFoundError("The production EfficientNetB0 encoder is missing")
+    _configure_cpu_threads(tf)
     from .dl_models import load_model as load_dl_model
     model=load_dl_model(tf,encoder_path,compile=False)
     from .dl_models import get_backbone
     backbone=get_backbone(model)
     return tf.keras.Model(model.inputs,backbone(model.inputs,training=False),
                           name=f"{backbone.name}_inference_encoder")
+
+
+def _configure_cpu_threads(tf) -> None:
+    """Keep CPU inference predictable on small hosted instances."""
+    try:
+        tf.config.threading.set_intra_op_parallelism_threads(2)
+        tf.config.threading.set_inter_op_parallelism_threads(1)
+    except RuntimeError:
+        # TensorFlow may already have initialized its runtime in an interactive session.
+        pass
+
+
+@st.cache_resource(max_entries=1, show_spinner="Loading requested research model…")
+def _load_keras_model(path: str, modified_ns: int):
+    try: import tensorflow as tf
+    except ImportError as exc: raise RuntimeError("TensorFlow is required to load this model") from exc
+    _configure_cpu_threads(tf)
+    from .dl_models import load_model as load_dl_model
+    return load_dl_model(tf, Path(path), compile=False)
+
+
+@st.cache_resource(max_entries=1, show_spinner="Loading requested research model…")
+def _load_joblib_model(path: str, modified_ns: int):
+    import joblib
+    return joblib.load(Path(path))
 
 
 def _deep_embedding(image_path: Path) -> np.ndarray:
@@ -48,16 +74,12 @@ def predict_image(image_path: Path, model_path: Path, model_name: str | None = N
         model_name=model_name or "validation_selected_ensemble"
         model=None
     elif model_path.suffix.lower() in {".keras", ".h5"}:
-        try: import tensorflow as tf
-        except ImportError as exc: raise RuntimeError("TensorFlow is required to load this model") from exc
-        from .dl_models import load_model as load_dl_model
-        model = load_dl_model(tf,model_path,compile=False)
+        model = _load_keras_model(str(model_path.resolve()),model_path.stat().st_mtime_ns)
         image = load_rgb(image_path, int(model.input_shape[1]))
         probs = model.predict(np.expand_dims(image.astype(np.float32), 0), verbose=0)[0]
     else:
-        import joblib
         from .feature_extraction import extract_features
-        obj = joblib.load(model_path)
+        obj = _load_joblib_model(str(model_path.resolve()),model_path.stat().st_mtime_ns)
         model = obj.get("model") if isinstance(obj, dict) else obj
         image = load_rgb(image_path)
         feature_source=obj.get("feature_source","") if isinstance(obj,dict) else ""

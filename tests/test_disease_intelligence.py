@@ -64,7 +64,10 @@ def test_disease_performance_graphs_use_full_labels_and_saved_predictions():
     evaluation = load_evaluation()
     scores = {code: (1.0 if code == "bcc" else 0.0) for code in CLASS_CODES}
     figures = build_figures(evaluation, scores, "bcc")
-    assert {"per_class_metrics", "confusion", "normalized_confusion", "roc", "precision_recall", "calibration", "dataset_distribution", "current_uncertainty", "disease_confusion"} <= set(figures)
+    assert {"per_class_metrics", "confusion", "normalized_confusion", "roc", "precision_recall", "calibration", "current_uncertainty", "disease_confusion"} <= set(figures)
+    assert "dataset_distribution" not in figures
+    simple_figures=build_figures(evaluation,scores,"bcc",include_secondary=False)
+    assert set(simple_figures)=={"current_scores","top_three","current_uncertainty"}
     labels = list(figures["per_class_metrics"].data[0].y)
     assert set(labels) == set(CLASS_NAMES.values())
     assert "Basal cell carcinoma" in list(figures["disease_confusion"].data[0].y)

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import streamlit as st
 from sklearn.calibration import calibration_curve
 from sklearn.metrics import (balanced_accuracy_score, classification_report,
                              confusion_matrix, precision_recall_curve, roc_curve,
@@ -16,6 +17,7 @@ from sklearn.metrics import (balanced_accuracy_score, classification_report,
 from src.config import CLASS_CODES, CLASS_NAMES, DATA_ROOT, RESULTS
 
 
+@st.cache_data(show_spinner=False, max_entries=1)
 def load_evaluation(results_root: Path = RESULTS) -> dict:
     """Load the stored test evaluation; verify any recomputation against it."""
     result={"available":False,"reason":"Stored held-out evaluation files are unavailable.","source":None}
@@ -24,8 +26,8 @@ def load_evaluation(results_root: Path = RESULTS) -> dict:
         prediction_file=results_root/"predictions"/"test_predictions.csv"
         metrics=json.loads(metric_file.read_text(encoding="utf-8"))
         predictions=pd.read_csv(prediction_file)
-    except (OSError,ValueError,KeyError) as exc:
-        result["reason"]=f"Could not load saved evaluation artifacts: {exc}"; return result
+    except (OSError,ValueError,KeyError):
+        result["reason"]="Saved evaluation data are unavailable or invalid."; return result
     required={"true_label","predicted_label",*[f"p_{code}" for code in CLASS_CODES]}
     if not required.issubset(predictions.columns):
         result["reason"]="Saved prediction table lacks required labels or seven class score columns."; return result
@@ -53,14 +55,6 @@ def load_evaluation(results_root: Path = RESULTS) -> dict:
         "balanced_accuracy":float(balanced_accuracy_score(y_true,y_pred)),
         "macro_roc_auc_ovr":float(roc_auc_score(y_true,scores,labels=labels,multi_class="ovr",average="macro")),
         "classification_report":report,"stored_metrics":metrics})
-    try:
-        distribution=pd.read_csv(results_root/"class_distribution.csv")
-        if {"dx","count"}.issubset(distribution.columns):
-            result["dataset_distribution"]={str(r.dx).lower():int(r.count) for r in distribution.itertuples()}
-        elif {"class","count"}.issubset(distribution.columns):
-            result["dataset_distribution"]={str(r["class"]).lower():int(r["count"]) for _,r in distribution.iterrows()}
-    except (OSError,ValueError,KeyError):
-        result["dataset_distribution"]=None
     return result
 
 
@@ -84,51 +78,54 @@ def class_error_analysis(evaluation: dict, code: str) -> dict:
         "split":evaluation.get("split"),"n":total}
 
 
-def build_figures(evaluation: dict, probabilities: dict | None = None, code: str | None = None) -> dict:
+def build_figures(evaluation: dict, probabilities: dict | None = None, code: str | None = None,
+                  include_secondary: bool = True) -> dict:
     if not evaluation.get("available"):
         return {"reason":evaluation.get("reason","Evaluation unavailable.")}
     codes=evaluation["codes"]; names=evaluation["names"]; report=evaluation["classification_report"]
-    metrics=pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Precision":report[c]["precision"],"Recall":report[c]["recall"],"F1-score":report[c]["f1-score"]} for c in codes])
     matrix=evaluation["confusion_matrix"]
-    figures={
-        "per_class_metrics":px.bar(metrics.melt(id_vars="Disease category",var_name="Metric",value_name="Score"),x="Score",y="Disease category",color="Metric",barmode="group",orientation="h",range_x=[0,1],title="Held-out test precision, recall, and F1"),
-        "confusion":px.imshow(matrix,x=names,y=names,text_auto=True,color_continuous_scale="Blues",aspect="auto",labels={"x":"Predicted category","y":"True category","color":"Images"},title="Held-out test confusion matrix"),
-        "normalized_confusion":px.imshow(matrix/np.maximum(matrix.sum(axis=1,keepdims=True),1),x=names,y=names,text_auto=".1%",color_continuous_scale="Blues",aspect="auto",range_color=[0,1],labels={"x":"Predicted category","y":"True category","color":"Fraction of actual class"},title="Row-normalized held-out test confusion matrix"),
-    }
+    figures={}
+    if include_secondary:
+        metrics=pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Precision":report[c]["precision"],"Recall":report[c]["recall"],"F1-score":report[c]["f1-score"]} for c in codes])
+        figures.update({
+            "per_class_metrics":px.bar(metrics.melt(id_vars="Disease category",var_name="Metric",value_name="Score"),x="Score",y="Disease category",color="Metric",barmode="group",orientation="h",range_x=[0,1],title="Held-out test precision, recall, and F1"),
+            "confusion":px.imshow(matrix,x=names,y=names,text_auto=True,color_continuous_scale="Blues",aspect="auto",labels={"x":"Predicted category","y":"True category","color":"Images"},title="Held-out test confusion matrix"),
+            "normalized_confusion":px.imshow(matrix/np.maximum(matrix.sum(axis=1,keepdims=True),1),x=names,y=names,text_auto=".1%",color_continuous_scale="Blues",aspect="auto",range_color=[0,1],labels={"x":"Predicted category","y":"True category","color":"Fraction of actual class"},title="Row-normalized held-out test confusion matrix"),
+        })
     if probabilities:
         figures["current_scores"]=px.bar(pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Model score":float(probabilities.get(c,0))} for c in codes]),x="Model score",y="Disease category",orientation="h",range_x=[0,1],title="Current image model scores")
         top=sorted(codes,key=lambda c:float(probabilities.get(c,0)),reverse=True)[:3]
         figures["top_three"]=px.bar(pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Model score":float(probabilities[c])} for c in top]),x="Model score",y="Disease category",orientation="h",range_x=[0,1],title="Top three current model scores")
         margins=[]; entropies=[]
-        for _,row in evaluation["frame"].iterrows():
-            p=np.clip([float(row[f"p_{c}"]) for c in codes],1e-12,1)
-            ordered=np.sort(p); margins.append(ordered[-1]-ordered[-2]); entropies.append(float(-(p*np.log(p)).sum()))
-        figures["test_uncertainty"]=px.histogram(pd.DataFrame({"Top-two margin":margins,"Entropy (nats)":entropies}),x="Entropy (nats)",nbins=30,title="Saved test-set prediction entropy distribution")
+        if include_secondary:
+            for _,row in evaluation["frame"].iterrows():
+                p=np.clip([float(row[f"p_{c}"]) for c in codes],1e-12,1)
+                ordered=np.sort(p); margins.append(ordered[-1]-ordered[-2]); entropies.append(float(-(p*np.log(p)).sum()))
+            figures["test_uncertainty"]=px.histogram(pd.DataFrame({"Top-two margin":margins,"Entropy (nats)":entropies}),x="Entropy (nats)",nbins=30,title="Saved test-set prediction entropy distribution")
         current=np.clip(list(probabilities.values()),1e-12,1)
         current_margin=float(np.sort(current)[-1]-np.sort(current)[-2]); current_entropy=float(-(current*np.log(current)).sum())
         figures["current_uncertainty"]=go.Figure(go.Bar(x=["Top-two margin","Entropy (nats)"],y=[current_margin,current_entropy],text=[f"{current_margin:.3f}",f"{current_entropy:.3f}"],textposition="auto"))
         figures["current_uncertainty"].update_layout(title="Current image uncertainty statistics")
-    if evaluation.get("dataset_distribution"):
-        figures["dataset_distribution"]=px.bar(pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Images":evaluation["dataset_distribution"].get(c,0)} for c in codes]),x="Images",y="Disease category",orientation="h",title="Reference category distribution")
-    roc_fig=go.Figure(); pr_fig=go.Figure(); calibration_fig=go.Figure()
-    y_true=evaluation["y_true"]
-    for i,c in enumerate(codes):
-        binary=(y_true==c).astype(int); score=evaluation["scores"][:,i]
-        if len(np.unique(binary))==2:
-            fpr,tpr,_=roc_curve(binary,score); auc=roc_auc_score(binary,score)
-            roc_fig.add_trace(go.Scatter(x=fpr,y=tpr,mode="lines",name=f"{CLASS_NAMES[c]} (AUC {auc:.3f})"))
-            precision,recall,_=precision_recall_curve(binary,score)
-            pr_fig.add_trace(go.Scatter(x=recall,y=precision,mode="lines",name=CLASS_NAMES[c]))
-            actual,predicted=calibration_curve(binary,score,n_bins=10,strategy="quantile")
-            calibration_fig.add_trace(go.Scatter(x=predicted,y=actual,mode="lines+markers",name=CLASS_NAMES[c]))
-    roc_fig.add_trace(go.Scatter(x=[0,1],y=[0,1],mode="lines",line={"dash":"dash","color":"gray"},name="Chance reference"))
-    roc_fig.update_layout(title="One-versus-rest ROC from saved held-out predictions",xaxis_title="False-positive rate",yaxis_title="True-positive rate")
-    pr_fig.update_layout(title="One-versus-rest precision-recall from saved held-out predictions",xaxis_title="Recall",yaxis_title="Precision")
-    calibration_fig.add_trace(go.Scatter(x=[0,1],y=[0,1],mode="lines",line={"dash":"dash","color":"gray"},name="Ideal calibration"))
-    calibration_fig.update_layout(title="One-versus-rest calibration from saved test probabilities",xaxis_title="Mean predicted score",yaxis_title="Observed positive fraction")
-    figures.update({"roc":roc_fig,"precision_recall":pr_fig,"calibration":calibration_fig})
-    if code and code in codes:
-        i=codes.index(code); row=matrix[i,:]; figures["disease_confusion"]=px.bar(pd.DataFrame([{"Predicted category":CLASS_NAMES[codes[j]],"Images":int(row[j])} for j in range(len(codes))]),x="Images",y="Predicted category",orientation="h",title=f"True {CLASS_NAMES[code]}: observed test outcomes")
+    if include_secondary:
+        roc_fig=go.Figure(); pr_fig=go.Figure(); calibration_fig=go.Figure()
+        y_true=evaluation["y_true"]
+        for i,c in enumerate(codes):
+            binary=(y_true==c).astype(int); score=evaluation["scores"][:,i]
+            if len(np.unique(binary))==2:
+                fpr,tpr,_=roc_curve(binary,score); auc=roc_auc_score(binary,score)
+                roc_fig.add_trace(go.Scatter(x=fpr,y=tpr,mode="lines",name=f"{CLASS_NAMES[c]} (AUC {auc:.3f})"))
+                precision,recall,_=precision_recall_curve(binary,score)
+                pr_fig.add_trace(go.Scatter(x=recall,y=precision,mode="lines",name=CLASS_NAMES[c]))
+                actual,predicted=calibration_curve(binary,score,n_bins=10,strategy="quantile")
+                calibration_fig.add_trace(go.Scatter(x=predicted,y=actual,mode="lines+markers",name=CLASS_NAMES[c]))
+        roc_fig.add_trace(go.Scatter(x=[0,1],y=[0,1],mode="lines",line={"dash":"dash","color":"gray"},name="Chance reference"))
+        roc_fig.update_layout(title="One-versus-rest ROC from saved held-out predictions",xaxis_title="False-positive rate",yaxis_title="True-positive rate")
+        pr_fig.update_layout(title="One-versus-rest precision-recall from saved held-out predictions",xaxis_title="Recall",yaxis_title="Precision")
+        calibration_fig.add_trace(go.Scatter(x=[0,1],y=[0,1],mode="lines",line={"dash":"dash","color":"gray"},name="Ideal calibration"))
+        calibration_fig.update_layout(title="One-versus-rest calibration from saved test probabilities",xaxis_title="Mean predicted score",yaxis_title="Observed positive fraction")
+        figures.update({"roc":roc_fig,"precision_recall":pr_fig,"calibration":calibration_fig})
+        if code and code in codes:
+            i=codes.index(code); row=matrix[i,:]; figures["disease_confusion"]=px.bar(pd.DataFrame([{"Predicted category":CLASS_NAMES[codes[j]],"Images":int(row[j])} for j in range(len(codes))]),x="Images",y="Predicted category",orientation="h",title=f"True {CLASS_NAMES[code]}: observed test outcomes")
     return figures
 
 

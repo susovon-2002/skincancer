@@ -1,25 +1,20 @@
-# Install with Python 3.11 on Windows. Windows TensorFlow runs CPU-only; use WSL2 for CUDA.
+# Production inference dependencies. Deploy with Python 3.11 (see DEPLOYMENT.md).
+# Pins match the existing scikit-learn pickles and Keras 3 model artifacts.
+streamlit==1.40.2
 numpy==1.26.4
 pandas==2.2.3
 scipy==1.14.1
 scikit-learn==1.5.2
-tensorflow==2.16.2
+tensorflow-cpu==2.16.2
 keras==3.3.3
+xgboost==2.1.2
+joblib==1.4.2
 opencv-python-headless==4.10.0.84
 scikit-image==0.24.0
 Pillow==11.0.0
 matplotlib==3.9.2
-seaborn==0.13.2
 plotly==5.24.1
-pyarrow==17.0.0
-streamlit==1.40.2
-xgboost==2.1.2
-optuna==4.1.0
-joblib==1.4.2
-SQLAlchemy==2.0.36
-reportlab==4.2.5
-PyYAML==6.0.2
 psutil==6.1.0
-pytest==8.3.3
+reportlab==4.2.5
 python-docx==1.2.0
 openpyxl==3.1.5

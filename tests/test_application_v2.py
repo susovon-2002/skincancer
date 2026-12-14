@@ -68,7 +68,8 @@ def test_settings_round_trip_is_local_and_allowlisted(tmp_path):
 
 
 def test_offline_research_assistant_is_curated_static_content():
-    assert "HAM10000 dataset" in FAQ
+    assert "Study data" in FAQ
+    assert all("HAM10000" not in topic for topic in FAQ)
     assert "cancer-risk score" in FAQ["ABCDE features"]
 
 
