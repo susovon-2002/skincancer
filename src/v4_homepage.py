@@ -20,6 +20,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from src.safe_render import log_optional_error, optional_value, safe_dataframe, safe_plotly_chart
 from PIL import Image
 
 from src.config import CLASS_CODES, CLASS_NAMES, MODELS, RESULTS
@@ -130,7 +131,7 @@ def _show_explained_figure(figure, *, key: str, height: int | None = None,
     """Show one interactive plot beside a trace-derived plain-language reading."""
     graph_col, text_col=st.columns([1.65,1],gap="medium",vertical_alignment="top")
     with graph_col:
-        st.plotly_chart(_chart_layout(figure,height) if height else _chart_layout(figure),
+        safe_plotly_chart(_chart_layout(figure,height) if height else _chart_layout(figure),
                         use_container_width=True,key=key,config={"responsive":True})
     explanation=interpret_figure(figure,data_source=source,limitation=limitation)
     with text_col:
@@ -195,7 +196,22 @@ def _probability_chart(result: dict, key: str):
     fig.update_layout(height=320, margin=dict(l=10, r=10, t=12, b=12), coloraxis_showscale=False,
                       paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                       font=dict(color=SLATE), xaxis_title="Model score (not individual clinical risk)")
-    st.plotly_chart(fig, use_container_width=True, key=key, config={"displayModeBar": False, "responsive": True})
+    safe_plotly_chart(fig, use_container_width=True, key=key, config={"displayModeBar": False, "responsive": True})
+
+
+def _image_measurement_figures(feat: dict, quality: dict) -> dict:
+    names=["Red","Green","Blue"]
+    rows=[{"Bin":i,"Count":count,"Channel":names[j]} for j,hist in enumerate(feat["rgb_histograms"]) for i,count in enumerate(hist)]
+    figures={"image_rgb_distribution":px.line(pd.DataFrame(rows),x="Bin",y="Count",color="Channel",title="RGB distribution")}
+    hsvrows=[{"Bin":i,"Count":count,"Channel":["Hue","Saturation","Value"][j]} for j,hist in enumerate(feat["hsv_histograms"]) for i,count in enumerate(hist)]
+    figures["image_hsv_distribution"]=px.line(pd.DataFrame(hsvrows),x="Bin",y="Count",color="Channel",title="HSV distribution")
+    texture=feat.get("texture",{})
+    figures["image_glcm_texture"]=px.bar(pd.DataFrame([{"Feature":k.replace("glcm_","").title(),"Value":v} for k,v in texture.items()]),x="Feature",y="Value",title="GLCM texture distribution")
+    figures["image_lbp_histogram"]=px.bar(pd.DataFrame([{"Bin":i,"Count":v} for i,v in enumerate(feat["lbp_histogram"])]),x="Bin",y="Count",title="Local binary pattern")
+    figures["image_dominant_colors"]=px.pie(pd.DataFrame([{"Region":f"RGB {p['rgb']}","Fraction":p["fraction"]} for p in feat["dominant_palette"]]),names="Region",values="Fraction",title="Dominant colors")
+    brightness=quality.get("brightness_histogram",[])
+    figures["image_brightness"]=px.bar(pd.DataFrame([{"Intensity bin":i,"Pixel count":v} for i,v in enumerate(brightness)]),x="Intensity bin",y="Pixel count",title="Image brightness distribution")
+    return figures
 
 
 def _image_download(image: np.ndarray, filename: str, label: str, key: str):
@@ -253,7 +269,7 @@ def _overview(result: dict, rgb: np.ndarray, metadata: dict, quality: dict):
         with st.expander("Existing held-out cohort performance",expanded=False):
             st.caption("These stored image-level test metrics describe the evaluation cohort. They are not this image's reliability estimate.")
             recalls=metrics.get("per_class_recall",{})
-            st.dataframe(pd.DataFrame([{"Disease category":_disease(c),"Code":c.upper(),"Test recall":recalls.get(c)} for c in CLASS_CODES]),hide_index=True,use_container_width=True)
+            safe_dataframe(pd.DataFrame([{"Disease category":_disease(c),"Code":c.upper(),"Test recall":recalls.get(c)} for c in CLASS_CODES]),hide_index=True,use_container_width=True)
             st.caption(f"Accuracy {metrics.get('accuracy',float('nan')):.1%} · macro F1 {metrics.get('macro_f1',float('nan')):.3f} · balanced accuracy {metrics.get('balanced_accuracy',float('nan')):.3f} · n={metrics.get('n','unavailable')}")
     except Exception:
         pass
@@ -285,7 +301,8 @@ def _image_scan_tab(rgb: np.ndarray, metadata: dict, result_key: str):
             st.session_state.v4_abcde = None
             st.session_state.v4_color_texture = None
         except Exception as exc:
-            st.session_state.v4_segmentation = {"ok": False, "reason": str(exc)}
+            log_optional_error("Optional image segmentation",exc)
+            st.session_state.v4_segmentation = {"ok": False, "reason": "Segmentation unavailable."}
             st.session_state.v4_seg_key = result_key
     seg = st.session_state.get("v4_segmentation") if st.session_state.get("v4_seg_key") == result_key else None
     if seg:
@@ -294,7 +311,7 @@ def _image_scan_tab(rgb: np.ndarray, metadata: dict, result_key: str):
             left.image(seg["mask_full"], caption="Experimental binary mask", use_container_width=True)
             right.image(seg["overlay_full"], caption="Image with contour and convex hull", use_container_width=True)
             st.caption(seg.get("note", "Experimental boundary only."))
-            st.dataframe(pd.DataFrame([{"Measurement": k.replace("_", " "), "Value": v, "Unit": "pixels or dimensionless"} for k, v in seg["descriptors"].items()]), hide_index=True, use_container_width=True)
+            safe_dataframe(pd.DataFrame([{"Measurement": k.replace("_", " "), "Value": v, "Unit": "pixels or dimensionless"} for k, v in seg["descriptors"].items()]), hide_index=True, use_container_width=True)
             d1, d2 = st.columns(2)
             _image_download(seg["mask_full"], "dermascan_v4_mask.png", "Download mask PNG", "v4_dl_mask")
             _image_download(seg["overlay_full"], "dermascan_v4_contour.png", "Download contour PNG", "v4_dl_contour")
@@ -312,7 +329,8 @@ def _graphs_tab(rgb: np.ndarray, result_key: str):
             st.session_state.v4_color_texture = color_texture_features(rgb, mask)
             st.session_state.v4_color_key = result_key
         except Exception as exc:
-            st.error(f"Color and texture calculation failed: {exc}")
+            log_optional_error("Optional color and texture analysis",exc)
+            st.info("Color and texture analysis is unavailable; other examination sections remain available.")
     feat = st.session_state.get("v4_color_texture")
     if not feat:
         st.caption("Descriptors are calculated only after you request them. They are pixel statistics, not confirmed dermoscopic structures.")
@@ -335,7 +353,7 @@ def _graphs_tab(rgb: np.ndarray, result_key: str):
         for col, key, title in zip(extra, ["hog_visualization", "sobel_visualization", "canny_visualization", "laplacian_visualization"], ["HOG", "Sobel response", "Canny edges", "Laplacian response"]):
             arr = np.asarray(feat[key]); arr = np.uint8(np.clip(np.abs(arr), 0, 255))
             col.image(arr, caption=title, use_container_width=True)
-    st.dataframe(pd.DataFrame([{"Feature":k.replace("_"," "),"Value":json.dumps(v,default=str)} for k,v in feat.items() if not isinstance(v,np.ndarray)]), hide_index=True, use_container_width=True)
+    safe_dataframe(pd.DataFrame([{"Feature":k.replace("_"," "),"Value":json.dumps(v,default=str)} for k,v in feat.items() if not isinstance(v,np.ndarray)]), hide_index=True, use_container_width=True)
     st.caption(feat.get("scope_note", "Mathematical descriptors only; not diagnostic evidence."))
 
 
@@ -350,7 +368,10 @@ def _abcde_tab(rgb: np.ndarray, result_key: str):
     desc = st.session_state.get("v4_abcde")
     if desc is None:
         try: desc = abcde_descriptors(rgb, seg)
-        except Exception as exc: st.warning(f"ABCDE image descriptors unavailable: {exc}"); return
+        except Exception as exc:
+            log_optional_error("Optional ABCDE descriptors",exc)
+            st.info("Image descriptors are unavailable; other examination sections remain available.")
+            return
         st.session_state.v4_abcde = desc
     values = [
         ("A", "Asymmetry", f"Horizontal {desc.get('A_asymmetry_horizontal_0_1',0):.3f}; vertical {desc.get('A_asymmetry_vertical_0_1',0):.3f}", "Mask XOR / union across centered axes."),
@@ -400,6 +421,7 @@ def _explain_tab(rgb: np.ndarray, result: dict, result_key: str):
                 "heat":cv2.resize(hm,(rgb.shape[1],rgb.shape[0])),"heat_plus":cv2.resize(hp,(rgb.shape[1],rgb.shape[0])),
                 "overlay":overlay(hm),"overlay_plus":overlay(hp)}
         except Exception as exc:
+            log_optional_error("Optional explanation map",exc)
             st.warning("An explanation is unavailable for the selected candidate. Internal details are withheld.")
     exp = st.session_state.get("v4_explanation")
     if exp and exp.get("image_key") == result_key:
@@ -435,9 +457,9 @@ def _comparison_tab(data: bytes, filename: str, result: dict):
                 "Score":r["score"],"Inference seconds":r["seconds"],"Agrees with selected candidate":r.get("agrees_with_ensemble"),
                 "Candidate contribution":r.get("weight"),"Validation macro F1":r.get("validation_macro_f1"),
                 "Validation balanced accuracy":r.get("validation_balanced_accuracy")} for r in rows])
-            with left: st.dataframe(table, hide_index=True, use_container_width=True)
+            with left: safe_dataframe(table, hide_index=True, use_container_width=True)
             melted = pd.DataFrame([{"Model":_model_label(r["model"]),"Disease":f"{c.upper()} · {_disease(c)}","Score":r["probabilities"][c]} for r in rows for c in CLASS_CODES])
-            with right: st.plotly_chart(px.bar(melted, x="Score", y="Disease", color="Model", barmode="group", orientation="h", range_x=[0,1]), use_container_width=True, config={"responsive":True})
+            with right: safe_plotly_chart(px.bar(melted, x="Score", y="Disease", color="Model", barmode="group", orientation="h", range_x=[0,1]), use_container_width=True, config={"responsive":True})
             count = payload.get("agreement_count")
             st.caption(f"Predictions matching the selected category: {count if count is not None else 'unavailable'} / {payload.get('model_count',len(rows))}. Candidates may share data and failure modes; agreement is not independent confirmation.")
 
@@ -480,7 +502,9 @@ def _report_tab(result: dict, rgb: np.ndarray, metadata: dict, quality: dict, da
                 descriptors=seg.get("descriptors") if seg and seg.get("ok") and st.session_state.get("v4_seg_key")==result_key else None
                 st.session_state.v4_pdf=build_research_pdf(result,_model_label(result.get("model_name","Unavailable")),vm,tm,
                     image_bytes=data if include else None,quality=quality,descriptors=descriptors,heatmap_png=heat)
-            except Exception as exc: st.error(f"Report preparation failed: {exc}")
+            except Exception as exc:
+                log_optional_error("Optional PDF report",exc)
+                st.info("PDF report generation is unavailable; the rest of the result remains available.")
         if st.session_state.get("v4_pdf"):
             st.download_button("Download PDF research report", st.session_state.v4_pdf, "dermascan_v4_research_report.pdf", "application/pdf", key="v4_download_pdf")
         export={"examination_id":st.session_state.v4_examination_id,"timestamp":result.get("timestamp_utc"),
@@ -597,7 +621,12 @@ def v4_homepage():
     </style>""",unsafe_allow_html=True)
     st.markdown(f"<div class='v4-header'><div><div class='v4-brand'>◈ DermaScan AI PRO</div><div class='v4-sub'>Complete dermoscopic image research examination</div></div><div class='v4-system'>Local session · {_model_label(chosen_default)}</div></div>",unsafe_allow_html=True)
     st.caption("Research use only. Model output is not a diagnosis or patient-specific risk estimate. This tool is designed for dermoscopic images; ordinary photographs may be outside its validated domain.")
-    _patient_history_form(exam)
+    try:
+        _patient_history_form(exam)
+    except Exception as exc:
+        log_optional_error("Optional patient-history form",exc)
+        exam.setdefault("errors", {})["patient_history"] = "Patient history form unavailable."
+        st.info("The optional patient-history form is unavailable; image analysis can continue.")
 
     generation=int(exam.get("upload_generation",0))
     up_col,settings_col=st.columns([1.1,.9],gap="large",vertical_alignment="top")
@@ -635,6 +664,7 @@ def v4_homepage():
                 exam["ham_metadata"]=match_ham10000_metadata(data,uploaded.name)
                 exam["metadata_match_key"]=current_key
         except Exception as exc:
+            log_optional_error("Image validation",exc)
             exam.clear(); exam.update(upload_generation=generation,selected_model=selected_name,scan_status="invalid",errors={"validation":str(exc)})
             st.error("Image validation failed. Check that the selected file is a supported image.")
     elif exam.get("image_bytes"):
@@ -652,48 +682,48 @@ def v4_homepage():
         started=time.perf_counter(); exam["scan_status"]="running"; exam["stage_log"]=[]; exam["errors"]={}
         stage_area=st.empty(); progress=st.progress(0,text="Starting requested analysis")
         scan_area=st.empty()
-        with scan_area.container(): _scan_overlay(rgb,"Analysis in progress")
+        try:
+            with scan_area.container(): _scan_overlay(rgb,"Analysis in progress")
+        except Exception as exc:
+            log_optional_error("Optional scan animation",exc)
+            st.caption("The scan animation is unavailable; analysis will continue.")
         def stage(label, value):
             exam["stage_log"].append(label); stage_area.caption("Completed: " + " · ".join(exam["stage_log"]))
             progress.progress(value,text=label)
         try:
             _,checked_meta=decode_image(data); exam["metadata"]=checked_meta; stage("Image validated",.08)
             stage("Local reference records checked separately from model output",.11)
-            quality=image_quality_metrics(rgb); exam["quality"]=quality; stage("Image quality measured",.16)
+            quality=optional_value("image quality",lambda:image_quality_metrics(rgb),{},exam["errors"])
+            exam["quality"]=quality
+            stage("Image quality measured" if quality else "Image quality unavailable; continuing",.16)
             result=_infer_bytes(data,uploaded.name if uploaded else exam.get("filename","image.jpg"),selected_name)
             probs=[float(result.get("probabilities",{}).get(code,0)) for code in CLASS_CODES]
             if len(probs)!=7 or not np.isfinite(probs).all() or any(p<0 for p in probs) or not np.isclose(sum(probs),1,atol=1e-5):
                 raise ValueError("Production output failed the seven-class normalized score check.")
             result["examination_id"]=exam.get("examination_id") or f"DS-{datetime.now(timezone.utc):%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
             exam["examination_id"]=result["examination_id"]; exam["result"]=result; stage("Production model inference and seven class scores verified",.52)
-            try:
-                segmentation=segment_lesion(rgb,method="Otsu"); exam["segmentation"]=segmentation
-                if segmentation.get("ok"):
-                    exam["abcde"]={"ok":True,**abcde_descriptors(rgb,segmentation)}
-                    stage("Experimental boundary, morphology, and ABCDE calculated",.66)
-                else:
-                    exam["abcde"]={"ok":False,"reason":segmentation.get("reason","Segmentation unavailable.")}
-                    exam["errors"]["segmentation"]=segmentation.get("reason","Segmentation unavailable.")
-                    stage("Segmentation limitation recorded",.66)
-            except Exception as exc:
-                exam["segmentation"]={"ok":False,"reason":str(exc)}; exam["abcde"]={"ok":False,"reason":str(exc)}; exam["errors"]["segmentation"]=str(exc); stage("Segmentation failed; classification retained",.66)
-            try:
-                segmentation=exam.get("segmentation",{})
-                exam["color_texture"]=color_texture_features(rgb,segmentation.get("mask_full") if segmentation.get("ok") else None)
-                stage("Color, texture, LBP, and edge descriptors calculated",.77)
-            except Exception as exc:
-                exam["color_texture"]=None; exam["errors"]["color_texture"]=str(exc); stage("Color and texture unavailable; error recorded",.77)
-            try:
-                exam["explanation"]=_automatic_gradcam(rgb,result["predicted_code"])
-                stage("Supported explanation maps generated",.87)
-            except Exception as exc:
-                exam["explanation"]=None; exam["errors"]["gradcam"]=str(exc); stage("Supported Grad-CAM unavailable; limitation recorded",.87)
+            fallback_segmentation={"ok":False,"reason":"Segmentation unavailable."}
+            segmentation=optional_value("segmentation",lambda:segment_lesion(rgb,method="Otsu"),fallback_segmentation,exam["errors"])
+            exam["segmentation"]=segmentation
+            if segmentation.get("ok"):
+                exam["abcde"]=optional_value("ABCDE descriptors",lambda:{"ok":True,**abcde_descriptors(rgb,segmentation)},
+                    {"ok":False,"reason":"Image measurements unavailable."},exam["errors"])
+                stage("Experimental boundary and image descriptors calculated",.66)
+            else:
+                exam["abcde"]={"ok":False,"reason":segmentation.get("reason","Segmentation unavailable.")}
+                stage("Segmentation unavailable; classification retained",.66)
+            exam["color_texture"]=optional_value("color and texture",lambda:color_texture_features(
+                rgb,segmentation.get("mask_full") if segmentation.get("ok") else None),None,exam["errors"])
+            stage("Color and texture descriptors calculated" if exam["color_texture"] else "Color and texture unavailable",.77)
+            exam["explanation"]=optional_value("Grad-CAM",lambda:_automatic_gradcam(rgb,result["predicted_code"]),None,exam["errors"])
+            stage("Supported explanation maps generated" if exam["explanation"] else "Supported Grad-CAM unavailable",.87)
             elapsed=time.perf_counter()-started; result["total_analysis_seconds"]=elapsed; exam["result"]=result
             exam["pdf"]=None; exam["docx"]=None
             stage("Structured report inputs prepared",.97)
             exam["elapsed_seconds"]=elapsed; exam["scan_status"]="complete"; progress.progress(1.0,text=f"Analysis complete in {elapsed:.2f} seconds")
             scan_area.empty(); st.rerun()
         except Exception as exc:
+            log_optional_error("Production image inference",exc)
             exam["scan_status"]="failed"; exam["errors"]["inference"]=str(exc)
             st.error("The selected research candidate could not complete this analysis. Internal model details are withheld.")
         finally:
@@ -719,10 +749,10 @@ def v4_homepage():
             st.markdown(f"<div class='v4-callout'><div class='v4-title'>{_disease(result['predicted_code'])}</div><b>{result['predicted_code'].upper()} · {result['probability']:.1%} model score</b></div>",unsafe_allow_html=True)
         st.caption(f"{_model_label(result.get('model_name','Unavailable'))} · {result.get('elapsed_seconds',0):.2f}s inference")
         st.caption(f"Examination {exam.get('examination_id','Unavailable')} · {result.get('timestamp_utc','Unavailable')} · clinical confirmation not provided")
-        try:
-            from src.educational_content import DIFFERENTIAL_CONTEXT
-            st.write("**General category information**"); st.write(DIFFERENTIAL_CONTEXT.get(result["predicted_code"],"Unavailable"))
-        except Exception: pass
+        differential=optional_value("general category information",lambda:__import__(
+            "src.educational_content",fromlist=["DIFFERENTIAL_CONTEXT"]).DIFFERENTIAL_CONTEXT.get(result["predicted_code"],"Unavailable"),
+            "General category information is unavailable.",exam.setdefault("errors",{}))
+        st.write("**General category information**"); st.write(differential)
     with c2:
         st.markdown("**Seven-class model scores**"); _probability_chart(result,"v4_probability_complete")
     with c3:
@@ -733,13 +763,16 @@ def v4_homepage():
         st.caption("A non-rejected result is not diagnostic certainty and does not rule out disease.")
 
     from src.disease_visualization import build_figures, class_error_analysis, load_evaluation
-    evaluation=load_evaluation()
+    evaluation=optional_value("held-out evaluation",load_evaluation,
+        {"available":False,"reason":"Saved evaluation is unavailable."},exam.setdefault("errors",{}))
     predicted_code=result.get("predicted_code")
-    error_analysis=class_error_analysis(evaluation,predicted_code) if predicted_code else {"available":False,"reason":"No predicted category."}
-    knowledge=get_disease_knowledge(predicted_code) if predicted_code in CLASS_CODES else {}
-    reasoning=summarize_result(exam,evaluation)
-    reasoning_errors=validate_reasoning(reasoning)
-    report_sections=build_report_sections(exam,evaluation,knowledge,error_analysis)
+    error_analysis=optional_value("class error analysis",lambda:class_error_analysis(evaluation,predicted_code),
+        {"available":False,"reason":"Class error analysis unavailable."},exam["errors"]) if predicted_code else {"available":False,"reason":"No predicted category."}
+    knowledge=optional_value("disease information",lambda:get_disease_knowledge(predicted_code),
+        {"name":"Disease information unavailable","definition":"This optional education section is unavailable.","characteristics":[],"symptoms":[],"risk_factors":[],"references":[]},exam["errors"]) if predicted_code in CLASS_CODES else {}
+    reasoning=optional_value("structured interpretation",lambda:summarize_result(exam,evaluation),{"findings":[]},exam["errors"])
+    reasoning_errors=optional_value("interpretation validation",lambda:validate_reasoning(reasoning),[],exam["errors"])
+    report_sections=optional_value("research report sections",lambda:build_report_sections(exam,evaluation,knowledge,error_analysis),[],exam["errors"])
     report_mode=st.radio("Result presentation mode",["Simple Mode","Advanced Research Mode"],horizontal=True,key="v5_report_mode",help="Switching this view reuses the existing scan result; it does not run inference again.")
     st.markdown("## Disease Classification and Performance Intelligence")
     if evaluation.get("available"):
@@ -770,8 +803,8 @@ def v4_homepage():
     confidence_threshold,margin_threshold,entropy_fraction=summarize_uncertainty.__defaults__
     st.write(f"**Uncertainty rule:** flag when top score is below {confidence_threshold:.2f}, top-two margin below {margin_threshold:.2f}, or normalized entropy exceeds {entropy_fraction:.2f}. This run's observed score/margin/entropy are {float(unc.get('max_probability',result.get('probability',0))):.3f} / {float(unc.get('top_two_margin',0)):.3f} / {float(unc.get('entropy',0)):.3f} nats; rejection was {'triggered' if result.get('uncertain') else 'not triggered'}. {explain_metric('uncertainty')}")
 
-    figures=build_figures(evaluation,result.get("probabilities",{}),predicted_code,
-                          include_secondary=report_mode=="Advanced Research Mode") if evaluation.get("available") else {}
+    figures=optional_value("disease evaluation graphs",lambda:build_figures(evaluation,result.get("probabilities",{}),predicted_code,
+        include_secondary=report_mode=="Advanced Research Mode"),{},exam["errors"]) if evaluation.get("available") else {}
     if figures:
         exam["graph_explanations"]={key:interpret_figure(fig,data_source="Saved held-out test predictions" if key not in {"top_three","current_scores","current_uncertainty"} else "Current production model output",limitation="Cohort or image pixel/model-score summary only; no chart is a diagnosis or personal clinical risk estimate.") for key,fig in figures.items() if hasattr(fig,"to_dict")}
         st.markdown("#### Main classification graph")
@@ -820,7 +853,7 @@ def v4_homepage():
             {"Observation":"Asymmetry","Recorded value":{k:exam.get('abcde',{}).get(k) for k in ('A_asymmetry_horizontal_0_1','A_asymmetry_vertical_0_1')} if exam.get('abcde',{}).get('ok') else "Unavailable","Method":"Experimental mask comparison across centered axes","Availability":"Available" if exam.get('abcde',{}).get('ok') else "Unavailable","Limitations":"No ABCDE risk score."},
             {"Observation":"Diameter / evolution","Recorded value":f"{exam.get('abcde',{}).get('D_maximum_diameter_pixels','Unavailable')} px; evolution unavailable from one image","Method":"Image-space span; no scale","Availability":"Pixel diameter only" if exam.get('abcde',{}).get('ok') else "Unavailable","Limitations":"No physical scale or prior dated images."},
         ]
-        st.dataframe(pd.DataFrame(evidence_rows),hide_index=True,use_container_width=True)
+        safe_dataframe(pd.DataFrame(evidence_rows),hide_index=True,use_container_width=True)
         if seg.get("ok"): st.image(seg["overlay_full"],caption="Supporting experimental segmentation overlay",use_container_width=True)
         else: st.caption("No segmentation support image is available.")
 
@@ -848,7 +881,8 @@ def v4_homepage():
                         transformed=dermoscopy_transform(rgb,view="Grayscale" if choice=="Grayscale" else "Original",clahe=choice=="CLAHE",remove_hair=choice=="Hair removal")
                     transform_cols[index%len(transform_cols)].image(transformed,caption=f"{choice} · preview only",use_container_width=True)
                 except Exception as exc:
-                    transform_cols[index%len(transform_cols)].info(f"{choice} preview unavailable: {exc}")
+                    log_optional_error(f"{choice} image preview",exc)
+                    transform_cols[index%len(transform_cols)].info(f"{choice} preview unavailable.")
 
     st.markdown("### Segmentation and supported model explanations")
     row=st.columns(3,gap="medium")
@@ -873,17 +907,11 @@ def v4_homepage():
 
     st.markdown("### Interactive image measurements")
     if feat:
-        names=["Red","Green","Blue"]
-        rows=[{"Bin":i,"Count":count,"Channel":names[j]} for j,hist in enumerate(feat["rgb_histograms"]) for i,count in enumerate(hist)]
-        image_figures={"image_rgb_distribution":px.line(pd.DataFrame(rows),x="Bin",y="Count",color="Channel",title="RGB distribution")}
-        hsvrows=[{"Bin":i,"Count":count,"Channel":["Hue","Saturation","Value"][j]} for j,hist in enumerate(feat["hsv_histograms"]) for i,count in enumerate(hist)]
-        image_figures["image_hsv_distribution"]=px.line(pd.DataFrame(hsvrows),x="Bin",y="Count",color="Channel",title="HSV distribution")
-        texture=feat.get("texture",{}); image_figures["image_glcm_texture"]=px.bar(pd.DataFrame([{"Feature":k.replace("glcm_","").title(),"Value":v} for k,v in texture.items()]),x="Feature",y="Value",title="GLCM texture distribution")
-        image_figures["image_lbp_histogram"]=px.bar(pd.DataFrame([{"Bin":i,"Count":v} for i,v in enumerate(feat["lbp_histogram"])]),x="Bin",y="Count",title="Local binary pattern")
-        image_figures["image_dominant_colors"]=px.pie(pd.DataFrame([{"Region":f"RGB {p['rgb']}","Fraction":p["fraction"]} for p in feat["dominant_palette"]]),names="Region",values="Fraction",title="Dominant colors")
-        brightness=quality.get("brightness_histogram",[])
-        image_figures["image_brightness"]=px.bar(pd.DataFrame([{"Intensity bin":i,"Pixel count":v} for i,v in enumerate(brightness)]),x="Intensity bin",y="Pixel count",title="Image brightness distribution")
-        exam["graph_explanations"].update({key:interpret_figure(fig,data_source="Current uploaded image pixel analysis",limitation="Exploratory pixel statistics only; these charts do not identify clinical colors, tissue features, or diagnoses.") for key,fig in image_figures.items()})
+        image_figures=optional_value("image measurement graphs",lambda:_image_measurement_figures(feat,quality),{},exam["errors"])
+        if not image_figures:
+            st.info("Interactive image measurement graphs are unavailable; measured image data and other sections remain available.")
+        graph_explanations=optional_value("image graph interpretations",lambda:{key:interpret_figure(fig,data_source="Current uploaded image pixel analysis",limitation="Exploratory pixel statistics only; these charts do not identify clinical colors, tissue features, or diagnoses.") for key,fig in image_figures.items()},{},exam["errors"])
+        exam.setdefault("graph_explanations",{}).update(graph_explanations)
         for key,figure in image_figures.items():
             _show_explained_figure(figure,key=f"v7_{key}",height=310,source="Current uploaded image pixel analysis",limitation="Exploratory pixel statistics only; these charts do not identify clinical colors, tissue features, or diagnoses.")
         figures.update(image_figures)
@@ -898,7 +926,7 @@ def v4_homepage():
     left,right=st.columns([1.2,1],gap="large",vertical_alignment="top")
     with left:
         if seg and seg.get("ok"):
-            desc=seg.get("descriptors",{}); st.dataframe(pd.DataFrame([{"Measurement":k.replace("_"," ").title(),"Value":json.dumps(v) if isinstance(v,(list,dict)) else v,"Unit":"pixels" if "pixel" in k else "dimensionless"} for k,v in desc.items() if not isinstance(v,np.ndarray)]),hide_index=True,use_container_width=True)
+            desc=seg.get("descriptors",{}); safe_dataframe(pd.DataFrame([{"Measurement":k.replace("_"," ").title(),"Value":json.dumps(v) if isinstance(v,(list,dict)) else v,"Unit":"pixels" if "pixel" in k else "dimensionless"} for k,v in desc.items() if not isinstance(v,np.ndarray)]),hide_index=True,use_container_width=True)
             geometry={k.replace("_"," ").title():float(v) for k,v in desc.items() if isinstance(v,(float,int)) and np.isfinite(v) and ("axis" in k or "diameter" in k or "perimeter" in k or "area" in k)}
             if geometry:
                 geometry_fig=px.bar(pd.DataFrame([{"Measurement":k,"Pixels":v} for k,v in geometry.items()]),x="Measurement",y="Pixels",title="Experimental lesion geometry · pixel units")
@@ -926,7 +954,7 @@ def v4_homepage():
             except Exception: exam["errors"]["comparison"]="Candidate comparison failed."; st.error("Candidate comparison failed. Internal details are withheld.")
         payload=exam.get("comparison")
         if payload and payload.get("rows"):
-            rows=payload["rows"]; st.dataframe(pd.DataFrame([{"Model":_model_label(r["model"]),"Prediction":f"{r['predicted_code'].upper()} · {_disease(r['predicted_code'])}","Score":r["score"],"Seconds":r["seconds"],"Agrees":r.get("agrees_with_ensemble")} for r in rows]),hide_index=True,use_container_width=True)
+            rows=payload["rows"]; safe_dataframe(pd.DataFrame([{"Model":_model_label(r["model"]),"Prediction":f"{r['predicted_code'].upper()} · {_disease(r['predicted_code'])}","Score":r["score"],"Seconds":r["seconds"],"Agrees":r.get("agrees_with_ensemble")} for r in rows]),hide_index=True,use_container_width=True)
             comparison_scores=pd.DataFrame([{"Model":_model_label(r["model"]),"Disease category":_disease(code),"Model score":float(r["probabilities"][code])} for r in rows for code in CLASS_CODES])
             comparison_fig=px.bar(comparison_scores,x="Model score",y="Disease category",color="Model",barmode="group",orientation="h",range_x=[0,1],title="Sequential candidate score comparison")
             figures["model_comparison"]=comparison_fig
@@ -948,12 +976,14 @@ def v4_homepage():
     st.markdown("## Structured research interpretation")
     st.caption("The report separates model output, measured image features, patient-reported information, evaluation-cohort statistics, and general education.")
     exam["report_evaluation"]={key:evaluation.get(key) for key in ("model","split","n","accuracy","macro_f1","balanced_accuracy","macro_roc_auc_ovr")} if evaluation.get("available") else None
-    reasoning=summarize_result(exam,evaluation)
+    reasoning=optional_value("final structured report interpretation",lambda:summarize_result(exam,evaluation),{"findings":[]},exam["errors"])
     report_findings=reasoning.get("findings",[])
-    validation_errors=validate_reasoning(reasoning)+validate_findings(report_findings)
+    validation_errors=optional_value("final report validation",lambda:validate_reasoning(reasoning)+validate_findings(report_findings),["Report validation unavailable."],exam["errors"])
     if validation_errors:
         st.error("Report validation blocked one or more incomplete findings: " + "; ".join(validation_errors))
-    report_sections=build_report_sections(exam,evaluation,knowledge,error_analysis)
+    report_sections=optional_value("displayed report sections",lambda:build_report_sections(exam,evaluation,knowledge,error_analysis),[],exam["errors"])
+    if not report_sections:
+        st.info("Structured research sections are unavailable; the classification and image-analysis sections remain available.")
     displayed_sections=report_sections if report_mode=="Advanced Research Mode" else [s for s in report_sections if s["number"] in {"01","02","03","04","06","08","09","10","11","15"}]
     for section in displayed_sections:
         with st.container(border=True):
@@ -969,7 +999,7 @@ def v4_homepage():
                 gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
                 surface=cv2.resize(gray,(48,48),interpolation=cv2.INTER_AREA)
                 yy,xx=np.mgrid[0:surface.shape[0],0:surface.shape[1]]
-                st.plotly_chart(go.Figure(data=[go.Surface(x=xx,y=yy,z=surface,colorscale="Viridis",colorbar={"title":"Intensity"})]).update_layout(title="Downsampled grayscale pixel intensity",scene={"xaxis_title":"X pixel bin","yaxis_title":"Y pixel bin","zaxis_title":"Intensity (0–255)"},height=520,margin=dict(l=0,r=0,t=48,b=0)),use_container_width=True,config={"responsive":True})
+                safe_plotly_chart(go.Figure(data=[go.Surface(x=xx,y=yy,z=surface,colorscale="Viridis",colorbar={"title":"Intensity"})]).update_layout(title="Downsampled grayscale pixel intensity",scene={"xaxis_title":"X pixel bin","yaxis_title":"Y pixel bin","zaxis_title":"Intensity (0–255)"},height=520,margin=dict(l=0,r=0,t=48,b=0)),use_container_width=True,config={"responsive":True})
             except Exception: st.error("The optional surface view is unavailable.")
 
     st.markdown("### Download examination files")
@@ -980,8 +1010,8 @@ def v4_homepage():
     if not include_history:
         report_exam["patient_history"]={}
     report_exam["ham_metadata"]={}
-    download_sections=build_report_sections(report_exam,evaluation,knowledge,error_analysis)
-    download_reasoning=summarize_result(report_exam,evaluation)
+    download_sections=optional_value("download report sections",lambda:build_report_sections(report_exam,evaluation,knowledge,error_analysis),[],exam["errors"])
+    download_reasoning=optional_value("download report interpretation",lambda:summarize_result(report_exam,evaluation),{"findings":[]},exam["errors"])
     download_findings=download_reasoning.get("findings",[])
     report_signature={"exam":exam.get("examination_id"),"image":result.get("image_sha256"),"probabilities":result.get("probabilities"),"history":report_exam.get("patient_history"),"metrics":exam.get("report_evaluation"),"sections":download_sections,"image_consent":include_images}
     signature=sha256(json.dumps(report_signature,sort_keys=True,default=str).encode("utf-8")).hexdigest()
@@ -1004,6 +1034,7 @@ def v4_homepage():
             exam["pdf"],exam["docx"]=build_reports(exam=report_exam,evaluation=evaluation,knowledge=knowledge,sections=download_sections,findings=download_findings,images=report_images,graph_explanations=exam.get("graph_explanations"))
             exam["report_signature"]=signature; exam["errors"].pop("report",None)
         except Exception as exc:
+            log_optional_error("PDF and Word report generation",exc)
             exam["pdf"]=None; exam["docx"]=None; exam["errors"]["report"]="Report generation failed."
     export={"examination_id":exam.get("examination_id"),"timestamp_utc":result.get("timestamp_utc"),"filename":exam.get("filename"),"image_sha256":result.get("image_sha256"),"selected_candidate":_model_label(result.get("model_name","")),"predicted_code":result.get("predicted_code"),"predicted_name":_disease(result.get("predicted_code")),"model_score":result.get("probability"),"uncertain":result.get("uncertain"),"uncertainty_details":result.get("uncertainty_details"),"calibration_status":result.get("calibration_status"),"probabilities":{code:{"name":_disease(code),"score":result.get("probabilities",{}).get(code)} for code in CLASS_CODES},"quality":quality,"morphology":seg.get("descriptors") if seg and seg.get("ok") else None,"abcde":abcde,"color_texture":{k:v for k,v in (feat or {}).items() if not isinstance(v,np.ndarray)},"patient_reported_history":report_exam.get("patient_history",{}) if include_history else None,"history_included_with_consent":bool(include_history),"report_sections":download_sections,"validated_findings":download_findings,"report_validation_errors":validation_errors,"errors":{key:"Internal error details withheld." for key in exam.get("errors",{})}}
     csv=pd.DataFrame([{"code":code.upper(),"disease":_disease(code),"model_score":result["probabilities"][code]} for code in CLASS_CODES]).to_csv(index=False)
@@ -1028,6 +1059,7 @@ def v4_homepage():
                     pd.DataFrame([exam["patient_history"]]).T.rename(columns={0:"Patient-reported value"}).to_excel(writer,sheet_name="Patient history")
             xlsx_bytes=output.getvalue()
         except Exception as exc:
+            log_optional_error("Excel workbook generation",exc)
             xlsx_bytes=None; st.caption("Excel export unavailable.")
         if xlsx_bytes:
             st.download_button("Download Excel workbook",xlsx_bytes,"dermascan_research_data.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="v7_xlsx_download",use_container_width=True)
@@ -1088,7 +1120,8 @@ def v4_homepage():
                                 overlay=BytesIO(); Image.fromarray(np.uint8(np.clip(array,0,255))).save(overlay,format="PNG"); bundle.writestr("images/"+name,overlay.getvalue())
             exam["zip_export"]=archive.getvalue(); exam["zip_export_signature"]=zip_signature; exam["errors"].pop("zip_export",None)
         except Exception as exc:
-            exam["zip_export"]=None; exam["errors"]["zip_export"]=str(exc)
+            log_optional_error("ZIP export",exc)
+            exam["zip_export"]=None; exam["errors"]["zip_export"]="Export unavailable."
     if exam.get("zip_export") and exam.get("zip_export_signature")==zip_signature:
         st.download_button("Download complete ZIP export",exam["zip_export"],"dermascan_complete_export.zip","application/zip",key="v7_zip_download",use_container_width=True)
     else:

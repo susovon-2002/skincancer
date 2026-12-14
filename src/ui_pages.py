@@ -15,6 +15,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from src.safe_render import safe_dataframe, safe_plotly_chart
 from PIL import Image
 
 from src.config import CLASS_CODES, CLASS_NAMES, MODELS, RESULTS, ROOT
@@ -159,7 +160,7 @@ def _show_probabilities(result: dict, key: str):
                  color="Model score", color_continuous_scale=["#B9D8DE", "#087E8B", "#12304A"],
                  hover_data={"Abbreviation": True, "Model score": ":.3%"})
     fig.update_layout(height=370, coloraxis_showscale=False, margin=dict(l=8,r=8,t=16,b=10))
-    st.plotly_chart(fig, use_container_width=True, key=key)
+    safe_plotly_chart(fig, use_container_width=True, key=key)
     top = result.get("top_three", [])
     cols = st.columns(3)
     for i, item in enumerate(top):
@@ -168,7 +169,7 @@ def _show_probabilities(result: dict, key: str):
     margin = sorted_probs[0] - sorted_probs[1]
     entropy = float(-(np.clip(values, 1e-12, 1) * np.log(np.clip(values, 1e-12, 1))).sum())
     st.caption(f"Top-one/top-two margin: {margin:.3f} · predictive entropy: {entropy:.3f} nats · {result.get('calibration_status','Model scores')}. These scores are not an individual clinical risk estimate.")
-    st.dataframe(rows.sort_values("Model score", ascending=False).style.format({"Model score": "{:.3%}"}), hide_index=True, use_container_width=True)
+    safe_dataframe(rows.sort_values("Model score", ascending=False).style.format({"Model score": "{:.3%}"}), hide_index=True, use_container_width=True)
 
 
 def _analysis_for(data: bytes, key: str, method="Otsu", grabcut=False):
@@ -244,7 +245,7 @@ def home_dashboard():
         if {"dx", "count"}.issubset(dist.columns):
             fig = px.bar(dist, x="dx", y="count", color="dx", color_discrete_sequence=["#087E8B", "#12304A", "#31A6A6", "#6AA4B8", "#E39B54", "#53768C", "#97B8C8"],
                          labels={"dx":"Category code", "count":"Images"})
-            fig.update_layout(showlegend=False, margin=dict(l=8,r=8,t=20,b=8)); st.plotly_chart(fig, use_container_width=True)
+            fig.update_layout(showlegend=False, margin=dict(l=8,r=8,t=20,b=8)); safe_plotly_chart(fig, use_container_width=True)
     else: st.info("Stored class distribution is not available.")
     st.subheader("Workflow")
     flow=st.columns(5)
@@ -255,7 +256,7 @@ def home_dashboard():
         st.subheader("Recent prediction history")
         recent_frame=pd.DataFrame(recent, columns=["ID","UTC timestamp","Model","Predicted class","Model score","Uncertain","Seconds"])
         recent_frame["Model"]=recent_frame["Model"].map(display_model_label)
-        st.dataframe(recent_frame, hide_index=True, use_container_width=True)
+        safe_dataframe(recent_frame, hide_index=True, use_container_width=True)
     if _settings().get("developer_diagnostics"):
         with st.expander("Developer diagnostics", expanded=False):
             st.json({"reference_audit_available":bool(audit),"selected_model":display_model_label(reg.get("selected_model",{}).get("name","")),
@@ -344,24 +345,24 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
             if payload:
                 st.metric("Candidates matching selected category", f"{payload.get('agreement_count','—')} / {payload.get('model_count',0)}")
                 rows=payload["rows"]
-                st.dataframe(pd.DataFrame([{**{k:r[k] for k in ("predicted_code","predicted_name","score","seconds","validation_macro_f1","validation_balanced_accuracy")},"candidate":display_model_label(r["model"]),"agrees":r.get("agrees_with_ensemble")} for r in rows]), hide_index=True, use_container_width=True)
+                safe_dataframe(pd.DataFrame([{**{k:r[k] for k in ("predicted_code","predicted_name","score","seconds","validation_macro_f1","validation_balanced_accuracy")},"candidate":display_model_label(r["model"]),"agrees":r.get("agrees_with_ensemble")} for r in rows]), hide_index=True, use_container_width=True)
                 if rows:
                     probs=pd.DataFrame([{"candidate":display_model_label(r["model"]),**r["probabilities"]} for r in rows]).melt(id_vars="candidate",var_name="class",value_name="model score")
-                    st.plotly_chart(px.bar(probs,x="class",y="model score",color="candidate",barmode="group",range_y=[0,1]),use_container_width=True)
+                    safe_plotly_chart(px.bar(probs,x="class",y="model score",color="candidate",barmode="group",range_y=[0,1]),use_container_width=True)
                     weighted=[{"candidate":display_model_label(r["model"]),"class":code,"weighted contribution":float(r["weight"])*float(r["probabilities"][code])}
                               for r in rows if isinstance(r.get("weight"),(int,float)) for code in CLASS_CODES]
                     if weighted:
-                        st.plotly_chart(px.bar(pd.DataFrame(weighted),x="class",y="weighted contribution",color="candidate",barmode="stack",
+                        safe_plotly_chart(px.bar(pd.DataFrame(weighted),x="class",y="weighted contribution",color="candidate",barmode="stack",
                             title="Stored candidate contributions"),use_container_width=True)
                     pred=[r["predicted_code"] for r in rows]; labels=[display_model_label(r["model"]) for r in rows]; matrix=pd.DataFrame([[int(a==b) for b in pred] for a in pred],index=labels,columns=labels)
-                    st.plotly_chart(px.imshow(matrix,text_auto=True,color_continuous_scale="Teal",labels={"x":"Model","y":"Model","color":"Same class"}),use_container_width=True)
+                    safe_plotly_chart(px.imshow(matrix,text_auto=True,color_continuous_scale="Teal",labels={"x":"Model","y":"Model","color":"Same class"}),use_container_width=True)
             else: st.caption("Comparison is opt-in and runs only the models you select, one at a time.")
     with tabs[3]:
         q=image_quality_metrics(rgb)
         cards=st.columns(4); cards[0].metric("Dimensions",f"{q['width']} × {q['height']}"); cards[1].metric("Brightness",f"{q['mean_brightness_0_255']:.1f}/255")
         cards[2].metric("Laplacian variance",f"{q['laplacian_variance_blur_indicator']:.1f}"); cards[3].metric("Image entropy",f"{q['grayscale_entropy_bits']:.2f} bits")
         st.write(f"Technical status: **{q['technical_status']}** · flags: {', '.join(q['technical_flags']) if q['technical_flags'] else 'none'}")
-        st.plotly_chart(px.bar(pd.DataFrame({"RGB channel":["Red","Green","Blue"],"Mean":q["rgb_mean"],"Standard deviation":q["rgb_std"]}).melt(id_vars="RGB channel"),x="RGB channel",y="value",color="variable",barmode="group"),use_container_width=True)
+        safe_plotly_chart(px.bar(pd.DataFrame({"RGB channel":["Red","Green","Blue"],"Mean":q["rgb_mean"],"Standard deviation":q["rgb_std"]}).melt(id_vars="RGB channel"),x="RGB channel",y="value",color="variable",barmode="group"),use_container_width=True)
         st.caption("Quality indicators and dark-thin-structure estimates are heuristic. They cannot establish dermoscopic validity or diagnosis.")
     with tabs[4]:
         method=st.selectbox("Classical segmentation method",["Otsu","Adaptive","GrabCut"],key="result_segment_method")
@@ -374,7 +375,7 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
         if seg:
             if seg.get("ok"):
                 ca,cb=st.columns(2); ca.image(seg["mask_full"],caption="Experimental binary mask"); cb.image(seg["overlay_full"],caption="Contour (teal) and hull (amber)")
-                st.dataframe(pd.DataFrame([{"descriptor":k,"value":v} for k,v in seg["descriptors"].items() if not isinstance(v,list)]),hide_index=True,use_container_width=True)
+                safe_dataframe(pd.DataFrame([{"descriptor":k,"value":v} for k,v in seg["descriptors"].items() if not isinstance(v,list)]),hide_index=True,use_container_width=True)
                 st.warning(seg["note"])
             else: st.info(seg.get("reason","No stable mask found."))
         else: st.caption("Run segmentation explicitly. Unstable masks are reported as unavailable; no clinical boundary is inferred.")
@@ -456,9 +457,9 @@ def advanced_image_analysis():
     q=image_quality_metrics(rgb); a,b=st.columns([1,1]); a.image(rgb,caption=files.name,use_container_width=True)
     with b:
         st.subheader("Measured image properties")
-        st.dataframe(pd.DataFrame([{"property":k.replace("_"," "),"value":v} for k,v in q.items() if isinstance(v,(int,float,str))]),hide_index=True,use_container_width=True)
+        safe_dataframe(pd.DataFrame([{"property":k.replace("_"," "),"value":v} for k,v in q.items() if isinstance(v,(int,float,str))]),hide_index=True,use_container_width=True)
         st.caption("Thresholds and dark-thin-structure estimates are experimental indicators, not diagnosis or validation of dermoscopic origin.")
-    st.plotly_chart(px.bar(pd.DataFrame({"Bin":range(32),"Pixel count":q["brightness_histogram"]}),x="Bin",y="Pixel count",title="Grayscale brightness distribution"),use_container_width=True)
+    safe_plotly_chart(px.bar(pd.DataFrame({"Bin":range(32),"Pixel count":q["brightness_histogram"]}),x="Bin",y="Pixel count",title="Grayscale brightness distribution"),use_container_width=True)
     method=st.selectbox("Segmentation preview",["Otsu","Adaptive","GrabCut"],key="advanced_seg_method")
     if st.button("Preview segmentation",key="advanced_seg_run"):
         seg=segment_lesion(rgb,method if method!="GrabCut" else "Otsu",use_grabcut=method=="GrabCut")
@@ -467,7 +468,7 @@ def advanced_image_analysis():
     if seg:
         if seg.get("ok"):
             ca,cb=st.columns(2); ca.image(seg["mask_full"],caption="Mask"); cb.image(seg["overlay_full"],caption="Contour overlay")
-            st.dataframe(pd.DataFrame([{"descriptor":k,"value":v} for k,v in seg["descriptors"].items()]),hide_index=True,use_container_width=True)
+            safe_dataframe(pd.DataFrame([{"descriptor":k,"value":v} for k,v in seg["descriptors"].items()]),hide_index=True,use_container_width=True)
             st.warning(seg["note"])
         else: st.info(seg.get("reason","No usable mask."))
 
@@ -507,7 +508,7 @@ def abcde_analysis():
                 x,y,bw,bh=cv2.boundingRect(max(contours,key=cv2.contourArea))
                 cv2.line(overlay,(x,y),(x+bw,y+bh),(255,210,0),2)
             st.image(overlay,caption="Experimental contour/hull, symmetry axes, and bounding-span guide",width=480)
-            st.dataframe(pd.DataFrame([{"feature":k.replace("_"," "),"value":v} for k,v in item["features"].items()]),hide_index=True,use_container_width=True)
+            safe_dataframe(pd.DataFrame([{"feature":k.replace("_"," "),"value":v} for k,v in item["features"].items()]),hide_index=True,use_container_width=True)
         else: st.info(item["features"].get("reason","Segmentation unavailable."))
     if len(results)>1:
         results.sort(key=lambda x:x["date"])
@@ -521,7 +522,7 @@ def abcde_analysis():
             evolution.append({"date":item["date"],"file":item["file"],
                 "experimental diameter px":features.get("D_maximum_diameter_pixels"),
                 "mean RGB dispersion":float(np.mean(color)) if color else None})
-        st.dataframe(pd.DataFrame(evolution),hide_index=True,use_container_width=True)
+        safe_dataframe(pd.DataFrame(evolution),hide_index=True,use_container_width=True)
         st.info("Visual differences can reflect camera angle, magnification, lighting, compression, and scale. They do not establish progression.")
 
 
@@ -553,13 +554,13 @@ def model_agreement_analysis():
     if result and result.get("rows"):
         st.metric("Candidates with matching category",f"{result['agreement_count']} / {result['model_count']}" if result["agreement_count"] is not None else "Unavailable")
         df=pd.DataFrame([{**{k:r[k] for k in ("predicted_code","predicted_name","score","seconds","validation_macro_f1","validation_balanced_accuracy")},"candidate":display_model_label(r["model"]),"agrees":r.get("agrees_with_ensemble")} for r in result["rows"]])
-        st.dataframe(df,hide_index=True,use_container_width=True)
+        safe_dataframe(df,hide_index=True,use_container_width=True)
         probs=pd.DataFrame([{"candidate":display_model_label(r["model"]),**r["probabilities"]} for r in result["rows"]]).melt(id_vars="candidate",var_name="class",value_name="score")
-        st.plotly_chart(px.bar(probs,x="class",y="score",color="candidate",barmode="group",range_y=[0,1]),use_container_width=True)
+        safe_plotly_chart(px.bar(probs,x="class",y="score",color="candidate",barmode="group",range_y=[0,1]),use_container_width=True)
         predicted=[r["predicted_code"] for r in result["rows"]]
         labels=[display_model_label(r["model"]) for r in result["rows"]]
         matrix=pd.DataFrame([[int(a==b) for b in predicted] for a in predicted],index=labels,columns=labels)
-        st.plotly_chart(px.imshow(matrix,text_auto=True,labels={"x":"Model","y":"Model","color":"Same class"}),use_container_width=True)
+        safe_plotly_chart(px.imshow(matrix,text_auto=True,labels={"x":"Model","y":"Model","color":"Same class"}),use_container_width=True)
 
 
 def image_comparison():
@@ -586,9 +587,9 @@ def image_comparison():
             col.write(f"{item['meta']['width']}×{item['meta']['height']} px · {item['quality']['technical_status']}")
             col.write(f"Prediction: {item['prediction']['predicted_name']} · {item['prediction']['probability']:.1%}")
         p=pd.DataFrame([{"file":x["file"],**x["prediction"]["probabilities"]} for x in results])
-        st.plotly_chart(px.bar(p.melt(id_vars="file",var_name="class",value_name="score"),x="class",y="score",color="file",barmode="group",range_y=[0,1]),use_container_width=True)
+        safe_plotly_chart(px.bar(p.melt(id_vars="file",var_name="class",value_name="score"),x="class",y="score",color="file",barmode="group",range_y=[0,1]),use_container_width=True)
         metrics=pd.DataFrame([{"file":x["file"],"width":x["meta"]["width"],"height":x["meta"]["height"],"brightness":x["quality"]["mean_brightness_0_255"],"contrast":x["quality"]["contrast_std_0_255"],"laplacian variance":x["quality"]["laplacian_variance_blur_indicator"],"grayscale entropy":x["quality"]["grayscale_entropy_bits"]} for x in results])
-        st.dataframe(metrics,hide_index=True,use_container_width=True)
+        safe_dataframe(metrics,hide_index=True,use_container_width=True)
 
 
 def batch_classification():
@@ -611,7 +612,7 @@ def batch_classification():
         bar.empty(); st.session_state.batch_rows=rows; st.session_state.batch_errors=errors
     rows=st.session_state.get("batch_rows")
     if rows is not None:
-        df=pd.DataFrame(rows); st.metric("Completed",len(df)); st.dataframe(df,hide_index=True,use_container_width=True)
+        df=pd.DataFrame(rows); st.metric("Completed",len(df)); safe_dataframe(df,hide_index=True,use_container_width=True)
         st.download_button("Export CSV",df.to_csv(index=False),"dermascan_batch.csv","text/csv")
         try:
             import openpyxl  # noqa: F401
@@ -620,7 +621,7 @@ def batch_classification():
             st.download_button("Export Excel",buffer.getvalue(),"dermascan_batch.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         except ImportError: st.caption("Excel export is unavailable because openpyxl is not installed; CSV export remains available.")
         errors=st.session_state.get("batch_errors",[])
-        if errors: st.warning("Some images could not be processed."); st.dataframe(pd.DataFrame(errors),hide_index=True)
+        if errors: st.warning("Some images could not be processed."); safe_dataframe(pd.DataFrame(errors),hide_index=True)
 
 
 def dataset_analytics():
@@ -641,11 +642,11 @@ def model_performance():
         ranked=df.sort_values("macro_f1",ascending=False).reset_index(drop=True)
         ranked["candidate"]=[f"Candidate {i+1}" for i in range(len(ranked))]
         keep=[c for c in ("candidate","macro_f1","balanced_accuracy","melanoma_sensitivity","accuracy") if c in ranked]
-        st.dataframe(ranked[keep],hide_index=True,use_container_width=True)
+        safe_dataframe(ranked[keep],hide_index=True,use_container_width=True)
         if "macro_f1" in ranked and "name" in ranked:
             chart=ranked.sort_values("macro_f1",ascending=True).copy()
             chart["candidate"]=[f"Candidate {i+1}" for i in range(len(chart))]
-            st.plotly_chart(px.bar(chart,x="macro_f1",y="candidate",orientation="h",labels={"macro_f1":"Validation macro F1","candidate":"Research candidate"}),use_container_width=True)
+            safe_plotly_chart(px.bar(chart,x="macro_f1",y="candidate",orientation="h",labels={"macro_f1":"Validation macro F1","candidate":"Research candidate"}),use_container_width=True)
     else: st.info("No validation leaderboard has been saved.")
     selected=reg.get("selected_model",{}); test=_json(TEST_METRICS,{}) or {}
     if test:
@@ -660,7 +661,7 @@ def model_performance():
         tabs=st.tabs(["Confusion matrix","Per-class report","ROC and calibration","Training history","Selection summary"])
         with tabs[0]:
             cm=pd.DataFrame(test.get("confusion_matrix",[]),index=CLASS_CODES,columns=CLASS_CODES)
-            if not cm.empty: st.plotly_chart(px.imshow(cm,text_auto=True,color_continuous_scale="Teal",labels={"x":"Predicted","y":"True","color":"Images"}),use_container_width=True)
+            if not cm.empty: safe_plotly_chart(px.imshow(cm,text_auto=True,color_continuous_scale="Teal",labels={"x":"Predicted","y":"True","color":"Images"}),use_container_width=True)
         with tabs[1]:
             report=test.get("classification_report",{})
             rows=[{"class":code,**report.get(code,{})} for code in CLASS_CODES]
@@ -677,9 +678,9 @@ def model_performance():
                     y=pd.Categorical(saved.true_label,categories=CLASS_CODES).codes
                     onehot=np.eye(7)[y]
                     for i,row in enumerate(rows): row["pr_auc"] = float(average_precision_score(onehot[:,i],saved[f"p_{CLASS_CODES[i]}"]))
-            st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+            safe_dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
             recalls=test.get("per_class_recall",{})
-            if recalls: st.plotly_chart(px.bar(pd.DataFrame({"class":list(recalls),"recall":list(recalls.values())}),x="class",y="recall",range_y=[0,1]),use_container_width=True)
+            if recalls: safe_plotly_chart(px.bar(pd.DataFrame({"class":list(recalls),"recall":list(recalls.values())}),x="class",y="recall",range_y=[0,1]),use_container_width=True)
         with tabs[2]:
             for name in ("roc_curves_test.png","precision_recall_test.png","calibration_test.png"):
                 path=RESULTS/"charts"/name
@@ -689,7 +690,7 @@ def model_performance():
         with tabs[3]:
             history_path=RESULTS/"metrics"/"production_run.json"
             run=_json(history_path,{}) or {}; stages=run.get("stages",{})
-            if stages: st.dataframe(pd.DataFrame([{"stage":name,**value} for name,value in stages.items()]),hide_index=True,use_container_width=True)
+            if stages: safe_dataframe(pd.DataFrame([{"stage":name,**value} for name,value in stages.items()]),hide_index=True,use_container_width=True)
             else: st.info("Training history artifact is unavailable.")
         with tabs[4]:
             st.write(f"**Selected:** {display_model_label(selected.get('name',''))}")
@@ -719,7 +720,7 @@ def prediction_history():
     if query:
         try: filtered=filtered[filtered.id==int(query)]
         except ValueError: filtered=filtered.iloc[0:0]
-    st.dataframe(filtered,hide_index=True,use_container_width=True)
+    safe_dataframe(filtered,hide_index=True,use_container_width=True)
     st.download_button("Export filtered CSV",filtered.to_csv(index=False),"prediction_history.csv","text/csv")
     ids=filtered.id.astype(int).tolist()
     if ids:
@@ -823,7 +824,7 @@ def system_monitor():
     for index,(name,item) in enumerate(reg.get("candidates",{}).items(),start=1):
         path=MODELS/item.get("path","")
         if path.exists(): files.append({"candidate":f"Candidate {index}","stored artifact size (MB)":round(path.stat().st_size/1024**2,2)})
-    st.dataframe(pd.DataFrame(files),hide_index=True,use_container_width=True)
+    safe_dataframe(pd.DataFrame(files),hide_index=True,use_container_width=True)
 
 
 def application_settings():

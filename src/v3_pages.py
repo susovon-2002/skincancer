@@ -13,6 +13,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from src.safe_render import safe_dataframe, safe_plotly_chart
 from PIL import Image
 
 from src.case_management import (add_review, cases_older_than, delete_case, export_case, get_case, list_cases,
@@ -121,7 +122,7 @@ def new_research_examination():
     except ValueError as exc: st.error(str(exc)); return
     q=image_quality_metrics(rgb)
     st.image(rgb,caption=f"Original image · {meta['width']}×{meta['height']} px",use_container_width=True)
-    st.dataframe(pd.DataFrame([{"quality indicator":k.replace("_"," "),"value":v} for k,v in q.items() if isinstance(v,(int,float,str))]),hide_index=True,use_container_width=True)
+    safe_dataframe(pd.DataFrame([{"quality indicator":k.replace("_"," "),"value":v} for k,v in q.items() if isinstance(v,(int,float,str))]),hide_index=True,use_container_width=True)
     st.caption("Quality flags are technical heuristics; they cannot establish image suitability.")
     analyze=st.button("Run existing production inference",type="primary",key="v3_run_inference")
     if analyze:
@@ -138,7 +139,7 @@ def new_research_examination():
     cols=st.columns(4); cols[0].metric("Primary model output",f"{result['predicted_code'].upper()} · {result['predicted_name']}"); cols[1].metric("Top model score",f"{result['probability']:.1%}"); cols[2].metric("Inference",f"{result['elapsed_seconds']:.2f} s"); cols[3].metric("Uncertainty", "Review suggested" if result["uncertain"] else "No configured flag")
     st.info("Changing, bleeding, non-healing, symptomatic, or otherwise concerning lesions should be assessed by a qualified professional. A benign model label does not rule out skin cancer.")
     probs=pd.DataFrame([{"Category":CLASS_NAMES[c],"Code":c.upper(),"Model score":result["probabilities"][c]} for c in CLASS_CODES])
-    st.plotly_chart(px.bar(probs.sort_values("Model score"),x="Model score",y="Category",orientation="h",range_x=[0,1]),use_container_width=True)
+    safe_plotly_chart(px.bar(probs.sort_values("Model score"),x="Model score",y="Category",orientation="h",range_x=[0,1]),use_container_width=True)
     st.write(f"Selected research model: {display_model_label(result.get('model_name',''))} · {result.get('calibration_status','Unavailable')}")
     top=result.get("top_three",[])
     if top:
@@ -158,9 +159,8 @@ def new_research_examination():
         if seg:
             if seg.get("ok"):
                 st.image(seg["overlay_full"],caption="Experimental contour and hull overlay",use_container_width=True)
-                st.dataframe(pd.DataFrame([{"experimental measurement":k.replace("_"," "),"value":v} for k,v in seg["descriptors"].items()]),hide_index=True)
-                try: st.dataframe(pd.DataFrame([{ "feature":k,"value":v } for k,v in seg["descriptors"].items() if "diameter" in k or "area" in k or "axis" in k or "circularity" in k or "solidity" in k]),hide_index=True)
-                except Exception: pass
+                safe_dataframe(pd.DataFrame([{"experimental measurement":k.replace("_"," "),"value":v} for k,v in seg["descriptors"].items()]),hide_index=True)
+                safe_dataframe(pd.DataFrame([{ "feature":k,"value":v } for k,v in seg["descriptors"].items() if "diameter" in k or "area" in k or "axis" in k or "circularity" in k or "solidity" in k]),hide_index=True)
             else: st.info("Segmentation measurements unavailable: "+seg.get("reason","No stable mask."))
         if ct:
             st.write("Color and texture are mathematical descriptors, not confirmed dermoscopic structures.")
@@ -180,8 +180,8 @@ def new_research_examination():
             m[3].metric("Model-to-mean JSD",f"{stats['mean_js_divergence_nats']:.4f} nats")
             m[4].metric("Pairwise top disagreement",f"{stats['pairwise_top_class_disagreement']:.1%}")
             m[5].metric("Pairwise total variation",f"{stats['pairwise_total_variation']:.3f}")
-            st.dataframe(pd.DataFrame([{k:v for k,v in row.items() if k!="probabilities"}|{f"p_{c}":row["probabilities"][c] for c in CLASS_CODES} for row in cons["rows"]]),hide_index=True,use_container_width=True)
-            st.plotly_chart(px.bar(pd.DataFrame([{"class":c,"mean score":p} for c,p in stats["mean_probability"].items()]),x="class",y="mean score",range_y=[0,1],title="Average across selected candidates"),use_container_width=True)
+            safe_dataframe(pd.DataFrame([{k:v for k,v in row.items() if k!="probabilities"}|{f"p_{c}":row["probabilities"][c] for c in CLASS_CODES} for row in cons["rows"]]),hide_index=True,use_container_width=True)
+            safe_plotly_chart(px.bar(pd.DataFrame([{"class":c,"mean score":p} for c,p in stats["mean_probability"].items()]),x="class",y="mean score",range_y=[0,1],title="Average across selected candidates"),use_container_width=True)
             st.caption("Scores across related candidates may be correlated; the average is descriptive and not a separately calibrated output.")
     consent=st.checkbox("I consent to store this anonymous case history and research result locally.",value=False,key="v3_save_consent")
     image_consent=st.checkbox("Separately consent to storing the uploaded image in the local case folder.",value=False,key="v3_image_storage_consent")
@@ -293,7 +293,7 @@ def digital_dermoscopy_studio():
         for channel,name in enumerate(("Red","Green","Blue")):
             hist,edges=np.histogram(rgb[:,:,channel],bins=32,range=(0,256))
             rows.extend({"intensity bin":float(edges[i]),"pixels":int(hist[i]),"channel":name} for i in range(len(hist)))
-        st.plotly_chart(px.bar(pd.DataFrame(rows),x="intensity bin",y="pixels",color="channel",barmode="overlay",title="Original RGB intensity histograms"),use_container_width=True)
+        safe_plotly_chart(px.bar(pd.DataFrame(rows),x="intensity bin",y="pixels",color="channel",barmode="overlay",title="Original RGB intensity histograms"),use_container_width=True)
         surf_kind=st.selectbox("Mathematical surface view",["Grayscale intensity","Mean RGB intensity","HSV hue","Local edge strength"],key="v3_surface_kind")
         resolution=st.slider("Surface resolution",32,96,64,8,key="v3_surface_resolution")
         palette=st.selectbox("Surface color scale",["Viridis","Cividis","Plasma","Inferno"],key="v3_surface_palette")
@@ -304,7 +304,7 @@ def digital_dermoscopy_studio():
         elif surf_kind=="Local edge strength": z=cv2.Laplacian(gray,cv2.CV_32F); z=np.abs(z)
         else: z=gray
         fig=go.Figure(data=[go.Surface(z=z,surfacecolor=z,colorscale=palette)]); fig.update_layout(title=f"3D surface of 2D {surf_kind.lower()} · not skin anatomy or depth",scene={"xaxis_title":"Image x","yaxis_title":"Image y","zaxis_title":"Intensity / feature"},height=500)
-        st.plotly_chart(fig,use_container_width=True)
+        safe_plotly_chart(fig,use_container_width=True)
         st.caption("Surface height encodes pixel intensity only. It does not measure thickness, tissue depth, or anatomy.")
     except Exception as exc: st.info(f"Optional visualization unavailable: {exc}")
 
@@ -327,7 +327,7 @@ def advanced_segmentation_lab():
     if not seg.get("ok"): st.warning("Measurements unavailable: "+seg.get("reason","Mask invalid.")); return
     cols=st.columns(3); cols[0].image(rgb,caption="Original"); cols[1].image(seg["mask_full"],caption="Mask"); cols[2].image(seg["overlay_full"],caption="Contour and hull")
     descriptors=seg["descriptors"]
-    st.dataframe(pd.DataFrame([{"measurement":k.replace("_"," "),"value":v,"unit":"pixels or dimensionless; no physical calibration"} for k,v in descriptors.items()]),hide_index=True,use_container_width=True)
+    safe_dataframe(pd.DataFrame([{"measurement":k.replace("_"," "),"value":v,"unit":"pixels or dimensionless; no physical calibration"} for k,v in descriptors.items()]),hide_index=True,use_container_width=True)
     st.caption("Physical dimensions are unavailable unless the source image includes a reliable scale reference in the same plane.")
     with st.expander("Optional user-supplied scale calibration"):
         st.write("Enter a known reference length visible in this image. This arithmetic does not verify the reference, camera geometry, or image plane.")
@@ -353,7 +353,7 @@ def advanced_segmentation_lab():
         hist_rows=[]
         for i,name in enumerate(("Channel 1","Channel 2","Channel 3")):
             hist_rows.extend({"bin":b,"pixel count":n,"channel":name} for b,n in enumerate(feat[hist_key][i]))
-        st.plotly_chart(px.bar(pd.DataFrame(hist_rows),x="bin",y="pixel count",color="channel",barmode="overlay",title=f"{channel_space} color histograms"),use_container_width=True)
+        safe_plotly_chart(px.bar(pd.DataFrame(hist_rows),x="bin",y="pixel count",color="channel",barmode="overlay",title=f"{channel_space} color histograms"),use_container_width=True)
         cols=st.columns(4); cols[0].image(feat["color_cluster_map"],caption="K-means color regions"); cols[1].image(feat["hog_visualization"],caption="HOG"); cols[2].image(feat["sobel_visualization"],caption="Sobel edge strength"); cols[3].image(feat["canny_visualization"],caption="Canny edges")
         st.image(np.uint8(np.clip(np.abs(feat["laplacian_visualization"]),0,255)),caption="Absolute Laplacian response")
         st.download_button("Export feature table CSV",pd.DataFrame([{"feature":k,"value":json.dumps(v,default=str)} for k,v in feat.items() if not isinstance(v,np.ndarray)]).to_csv(index=False),"dermascan_v3_image_features.csv","text/csv")
@@ -420,12 +420,12 @@ def longitudinal_comparison():
     if records:
         cols=st.columns(min(4,len(records)))
         for col,row in zip(cols,records): col.image(row["image"],caption=f"{row['date']} · {row['file']}"); col.write(f"RGB mean: {np.round(row['mean_rgb'],1).tolist()}")
-        st.dataframe(pd.DataFrame([{k:v for k,v in row.items() if k not in {"image","quality","probabilities"}}|{"quality":row["quality"]["technical_status"],"prediction":row.get("predicted_code","Not run")} for row in records]),hide_index=True)
+        safe_dataframe(pd.DataFrame([{k:v for k,v in row.items() if k not in {"image","quality","probabilities"}}|{"quality":row["quality"]["technical_status"],"prediction":row.get("predicted_code","Not run")} for row in records]),hide_index=True)
         if any("probabilities" in row for row in records):
             long=[]
             for row in records:
                 for code,score in row.get("probabilities",{}).items(): long.append({"date":str(row["date"]),"category":code,"model score":score})
-            if long: st.plotly_chart(px.line(pd.DataFrame(long),x="date",y="model score",color="category",markers=True,title="Per-image model scores · not a progression estimate"),use_container_width=True)
+            if long: safe_plotly_chart(px.line(pd.DataFrame(long),x="date",y="model score",color="category",markers=True,title="Per-image model scores · not a progression estimate"),use_container_width=True)
         if len(records)>1 and "difference_map" in records[1]:
             st.subheader("Experimental difference maps")
             dcols=st.columns(min(4,len(records)-1))
@@ -452,7 +452,7 @@ def case_management():
                         try: image.resolve().relative_to((RESULTS/"research_cases"/"images").resolve()); image.unlink(missing_ok=True)
                         except (ValueError,OSError): pass
                 st.success("Configured retention cleanup completed."); st.rerun()
-    st.dataframe(pd.DataFrame(cases),hide_index=True,use_container_width=True)
+    safe_dataframe(pd.DataFrame(cases),hide_index=True,use_container_width=True)
     case_ids=[c["case_id"] for c in cases]
     selected=st.selectbox("Open case",case_ids,key="v3_case_select")
     case=get_case(selected)
@@ -463,7 +463,7 @@ def case_management():
             with st.expander(f"{lesion['lesion_id']} · {lesion['location']}"):
                 st.write(lesion.get("notes",""))
                 exams=[x for x in case["examinations"] if x["lesion_id"]==lesion["lesion_id"]]
-                st.dataframe(pd.DataFrame([{ "examination_id":e["examination_id"],"created_at":e["created_at"],"image_hash":e["image_sha256"],"image_stored":bool(e["image_path"]),"prediction":e["output"].get("predicted_code"),"model":display_model_label(e["output"].get("model_name",""))} for e in exams]),hide_index=True)
+                safe_dataframe(pd.DataFrame([{ "examination_id":e["examination_id"],"created_at":e["created_at"],"image_hash":e["image_sha256"],"image_stored":bool(e["image_path"]),"prediction":e["output"].get("predicted_code"),"model":display_model_label(e["output"].get("model_name",""))} for e in exams]),hide_index=True)
         st.subheader("Independent reviewer notes")
         exam_ids=[e["examination_id"] for e in case["examinations"]]
         if exam_ids:
@@ -476,7 +476,7 @@ def case_management():
             status=st.selectbox("Review status",["Draft","Completed","Follow-up required"],key="v3_review_status")
             if st.button("Save independent reviewer entry",key="v3_review_save"):
                 add_review(exam,reviewer,obs,category,agreement,verified,status); st.success("Reviewer notes saved separately from model output.")
-            if case["reviews"]: st.dataframe(pd.DataFrame(case["reviews"]),hide_index=True,use_container_width=True)
+            if case["reviews"]: safe_dataframe(pd.DataFrame(case["reviews"]),hide_index=True,use_container_width=True)
     try:
         payload=export_case(selected)
         st.download_button("Export selected case JSON",json.dumps(payload,indent=2,default=str),f"{selected}.json","application/json")
