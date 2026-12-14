@@ -9,7 +9,7 @@ if path.exists():
     audit = json.loads(path.read_text()); st.json(audit)
     csv = RESULTS / "class_distribution.csv"
     if csv.exists():
-        df = pd.read_csv(csv); st.plotly_chart(px.bar(df, x="dx", y="count", title="HAM10000 class counts"), use_container_width=True)
+        df = pd.read_csv(csv); st.plotly_chart(px.bar(df, x="dx", y="count", title="Reference category counts"), use_container_width=True)
     manifest = RESULTS / "clean_dataset_manifest.csv"
     if manifest.exists():
         df = pd.read_csv(manifest)

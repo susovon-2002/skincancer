@@ -109,7 +109,7 @@ def build_figures(evaluation: dict, probabilities: dict | None = None, code: str
         figures["current_uncertainty"]=go.Figure(go.Bar(x=["Top-two margin","Entropy (nats)"],y=[current_margin,current_entropy],text=[f"{current_margin:.3f}",f"{current_entropy:.3f}"],textposition="auto"))
         figures["current_uncertainty"].update_layout(title="Current image uncertainty statistics")
     if evaluation.get("dataset_distribution"):
-        figures["dataset_distribution"]=px.bar(pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Images":evaluation["dataset_distribution"].get(c,0)} for c in codes]),x="Images",y="Disease category",orientation="h",title="HAM10000 dataset label distribution")
+        figures["dataset_distribution"]=px.bar(pd.DataFrame([{"Disease category":CLASS_NAMES[c],"Images":evaluation["dataset_distribution"].get(c,0)} for c in codes]),x="Images",y="Disease category",orientation="h",title="Reference category distribution")
     roc_fig=go.Figure(); pr_fig=go.Figure(); calibration_fig=go.Figure()
     y_true=evaluation["y_true"]
     for i,c in enumerate(codes):
@@ -133,21 +133,21 @@ def build_figures(evaluation: dict, probabilities: dict | None = None, code: str
 
 
 def build_dataset_demographic_figures(data_root: Path = DATA_ROOT) -> dict:
-    """Dataset-level demographics from local HAM10000 metadata, never current history."""
+    """Aggregate reference demographics from local metadata, never current history."""
     try:
         metadata=pd.read_csv(data_root/"HAM10000_metadata.csv")
     except (OSError,ValueError,KeyError) as exc:
-        return {"reason":f"Local HAM10000 metadata unavailable: {exc}"}
+        return {"reason":"Local reference metadata unavailable."}
     figures={}
     if "age" in metadata:
         age=pd.to_numeric(metadata["age"],errors="coerce")
         if age.notna().any():
-            figures["dataset_age"]=px.histogram(pd.DataFrame({"Age (years)":age.dropna()}),x="Age (years)",nbins=24,title="HAM10000 dataset age distribution")
+            figures["dataset_age"]=px.histogram(pd.DataFrame({"Age (years)":age.dropna()}),x="Age (years)",nbins=24,title="Reference age distribution")
     if "sex" in metadata:
         sex=metadata["sex"].fillna("Unknown").astype(str).str.strip().replace("","Unknown").str.title()
-        figures["dataset_sex"]=px.bar(sex.value_counts(dropna=False).rename_axis("Reported dataset sex").reset_index(name="Images"),x="Reported dataset sex",y="Images",title="HAM10000 dataset sex distribution")
+        figures["dataset_sex"]=px.bar(sex.value_counts(dropna=False).rename_axis("Reported group").reset_index(name="Images"),x="Reported group",y="Images",title="Reference group distribution")
     if "localization" in metadata:
         loc=metadata["localization"].fillna("Unknown").astype(str).str.strip().replace("","Unknown").str.lower()
         counts=loc.value_counts(dropna=False).rename_axis("Dataset anatomical location").reset_index(name="Images")
-        figures["dataset_location"]=px.bar(counts,x="Images",y="Dataset anatomical location",orientation="h",title="HAM10000 dataset anatomical location")
+        figures["dataset_location"]=px.bar(counts,x="Images",y="Reference anatomical location",orientation="h",title="Reference location distribution")
     return figures or {"reason":"The local metadata contains no usable demographic columns."}

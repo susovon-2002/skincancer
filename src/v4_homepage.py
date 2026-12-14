@@ -151,16 +151,16 @@ def _disease(code: str) -> str:
 
 def _model_label(name: str) -> str:
     labels={
-        "ensemble":"Validation-selected weighted ensemble",
-        "efficientnetb0":"EfficientNetB0 · ImageNet transfer model",
-        "mobilenetv3":"MobileNetV3Small",
-        "densenet121":"DenseNet121",
-        "cnn":"Custom convolutional neural network",
-        "xgboost_deep":"XGBoost · EfficientNetB0 image embeddings",
-        "svm_rbf":"RBF support vector machine",
-        "random_forest":"Random forest classifier",
+        "ensemble":"Candidate 1",
+        "efficientnetb0":"Candidate 2",
+        "mobilenetv3":"Candidate 3",
+        "densenet121":"Candidate 4",
+        "cnn":"Candidate 5",
+        "xgboost_deep":"Candidate 6",
+        "svm_rbf":"Candidate 7",
+        "random_forest":"Candidate 8",
     }
-    return labels.get(name,name.replace("_"," ").title())
+    return labels.get(name,"Research model")
 
 
 def _probability_rows(result: dict) -> pd.DataFrame:
@@ -189,8 +189,8 @@ def _scan_overlay(rgb: np.ndarray, label: str = "Processing uploaded image"):
 
 def _probability_chart(result: dict, key: str):
     try: rows=_probability_rows(result)
-    except (TypeError,ValueError) as exc:
-        st.error(str(exc)); return
+    except (TypeError,ValueError):
+        st.error("The seven category scores are unavailable or invalid."); return
     rows = rows.sort_values("Model score", ascending=True)
     fig = px.bar(rows, x="Model score", y="Disease category", orientation="h", range_x=[0, 1],
                  color="Model score", color_continuous_scale=["#CDEDEB", TEAL, NAVY],
@@ -242,7 +242,7 @@ def _overview(result: dict, rgb: np.ndarray, metadata: dict, quality: dict):
     else:
         st.info("No configured uncertainty rule was triggered. That does not establish diagnostic certainty or rule out disease.")
     st.caption(f"Examination {st.session_state.v4_examination_id} · {result.get('timestamp_utc','')} · {result.get('calibration_status','Model score status unavailable')} · Image-quality heuristic: {quality.get('technical_status',quality.get('status','unavailable'))}")
-    st.caption(f"Model version: {result.get('model_version','Unavailable')} · Total analysis: {result.get('total_analysis_seconds',result.get('elapsed_seconds',0)):.2f} s · Clinical confirmation: not provided")
+    st.caption(f"Total analysis: {result.get('total_analysis_seconds',result.get('elapsed_seconds',0)):.2f} s · Clinical confirmation: not provided")
     xlsx_bytes=None
     try:
         from src.educational_content import DIFFERENTIAL_CONTEXT
@@ -403,7 +403,7 @@ def _explain_tab(rgb: np.ndarray, result: dict, result_key: str):
                 "heat":cv2.resize(hm,(rgb.shape[1],rgb.shape[0])),"heat_plus":cv2.resize(hp,(rgb.shape[1],rgb.shape[0])),
                 "overlay":overlay(hm),"overlay_plus":overlay(hp)}
         except Exception as exc:
-            st.warning(f"Explainability is unavailable for the selected model: {exc}")
+            st.warning("An explanation is unavailable for the selected candidate. Internal details are withheld.")
     exp = st.session_state.get("v4_explanation")
     if exp and exp.get("image_key") == result_key:
         cols=st.columns(3, gap="medium")
@@ -414,35 +414,35 @@ def _explain_tab(rgb: np.ndarray, result: dict, result_key: str):
         cols2[0].image(exp["overlay_plus"], caption="Grad-CAM++ overlay", use_container_width=True)
         _image_download(exp["heat"], "dermascan_v4_gradcam.png", "Download Grad-CAM heatmap", "v4_dl_gradcam")
         _image_download(exp["overlay"], "dermascan_v4_gradcam_overlay.png", "Download Grad-CAM overlay", "v4_dl_gradcam_overlay")
-        st.caption(f"Explanation source: saved {exp['model']} weights · target: {_disease(exp['target'])}. Heatmaps show model sensitivity and are not a lesion boundary or clinical evidence.")
+        st.caption(f"Explanation source: {_model_label(exp['model'])} · target: {_disease(exp['target'])}. Heatmaps show model sensitivity and are not a lesion boundary or clinical evidence.")
 
 
 def _comparison_tab(data: bytes, filename: str, result: dict):
     choices = list(model_options())
     if len(choices) < 2:
-        st.info("Only one saved production model is available; comparison is unavailable."); return
+        st.info("Only one research candidate is available; comparison is unavailable."); return
     defaults = [result.get("model_name")] if result.get("model_name") in choices else []
-    selected = st.multiselect("Existing saved production models · runs sequentially", choices, default=defaults, format_func=_model_label, key="v4_comparison_models")
-    if st.button("Compare selected saved models", key="v4_run_comparison"):
+    selected = st.multiselect("Available research candidates · runs sequentially", choices, default=defaults, format_func=_model_label, key="v4_comparison_models")
+    if st.button("Compare selected candidates", key="v4_run_comparison"):
         try:
             st.session_state.v4_consensus = _agreement_for(data, filename, selected, result["image_sha256"])
             st.session_state.v4_consensus_key = result["image_sha256"] + ":" + ",".join(selected)
-        except Exception as exc: st.error(f"Model comparison failed: {exc}")
+        except Exception: st.error("Candidate comparison could not be completed. Internal details are withheld.")
     payload = st.session_state.get("v4_consensus")
     if payload and st.session_state.get("v4_consensus_key") == result["image_sha256"] + ":" + ",".join(selected):
         rows = payload.get("rows", [])
         if rows:
             left,right=st.columns([1.1,.9], gap="large")
-            table = pd.DataFrame([{ "Model":_model_label(r["model"]),"Model type":registry().get("candidates",{}).get(r["model"],{}).get("kind","unavailable"),
+            table = pd.DataFrame([{ "Candidate":_model_label(r["model"]),
                 "Prediction":f"{r['predicted_code'].upper()} · {_disease(r['predicted_code'])}",
-                "Score":r["score"],"Inference seconds":r["seconds"],"Agrees with selected":r.get("agrees_with_ensemble"),
-                "Ensemble weight":r.get("weight"),"Validation macro F1":r.get("validation_macro_f1"),
+                "Score":r["score"],"Inference seconds":r["seconds"],"Agrees with selected candidate":r.get("agrees_with_ensemble"),
+                "Candidate contribution":r.get("weight"),"Validation macro F1":r.get("validation_macro_f1"),
                 "Validation balanced accuracy":r.get("validation_balanced_accuracy")} for r in rows])
             with left: st.dataframe(table, hide_index=True, use_container_width=True)
             melted = pd.DataFrame([{"Model":_model_label(r["model"]),"Disease":f"{c.upper()} · {_disease(c)}","Score":r["probabilities"][c]} for r in rows for c in CLASS_CODES])
             with right: st.plotly_chart(px.bar(melted, x="Score", y="Disease", color="Model", barmode="group", orientation="h", range_x=[0,1]), use_container_width=True, config={"responsive":True})
             count = payload.get("agreement_count")
-            st.caption(f"Predictions matching the selected ensemble: {count if count is not None else 'unavailable'} / {payload.get('model_count',len(rows))}. Models may share data and failure modes; agreement is not independent confirmation.")
+            st.caption(f"Predictions matching the selected category: {count if count is not None else 'unavailable'} / {payload.get('model_count',len(rows))}. Candidates may share data and failure modes; agreement is not independent confirmation.")
 
 
 def _report_tab(result: dict, rgb: np.ndarray, metadata: dict, quality: dict, data: bytes, result_key: str):
@@ -487,7 +487,7 @@ def _report_tab(result: dict, rgb: np.ndarray, metadata: dict, quality: dict, da
         if st.session_state.get("v4_pdf"):
             st.download_button("Download PDF research report", st.session_state.v4_pdf, "dermascan_v4_research_report.pdf", "application/pdf", key="v4_download_pdf")
         export={"examination_id":st.session_state.v4_examination_id,"timestamp":result.get("timestamp_utc"),
-            "image_sha256":result["image_sha256"],"model_id":result.get("model_name"),"model":_model_label(result.get("model_name","Unavailable")),"model_version":result.get("model_version"),
+            "image_sha256":result["image_sha256"],"selected_candidate":_model_label(result.get("model_name","Unavailable")),
             "predicted_code":result["predicted_code"],"predicted_name":_disease(result["predicted_code"]),
             "model_score":result["probability"],"uncertain":result.get("uncertain"),
             "uncertainty_details":result.get("uncertainty_details"),"calibration_status":result.get("calibration_status"),
@@ -598,8 +598,8 @@ def v4_homepage():
       @media(max-width:560px){div[data-testid="stHorizontalBlock"]>div[data-testid="column"]{flex:1 1 100%!important;min-width:100%!important}.v4-brand{font-size:1.25rem}}
       @media(prefers-reduced-motion:reduce){.v4-beam{animation:none;top:50%;opacity:.45}}
     </style>""",unsafe_allow_html=True)
-    st.markdown(f"<div class='v4-header'><div><div class='v4-brand'>◈ DermaScan AI PRO</div><div class='v4-sub'>Complete dermoscopic image research examination</div></div><div class='v4-system'>Local session · registry model: {_model_label(chosen_default)}</div></div>",unsafe_allow_html=True)
-    st.caption("Research use only. Model output is not a diagnosis or patient-specific risk estimate. HAM10000 contains dermoscopic images; ordinary photographs may be outside the model's validated domain.")
+    st.markdown(f"<div class='v4-header'><div><div class='v4-brand'>◈ DermaScan AI PRO</div><div class='v4-sub'>Complete dermoscopic image research examination</div></div><div class='v4-system'>Local session · {_model_label(chosen_default)}</div></div>",unsafe_allow_html=True)
+    st.caption("Research use only. Model output is not a diagnosis or patient-specific risk estimate. This tool is designed for dermoscopic images; ordinary photographs may be outside its validated domain.")
     _patient_history_form(exam)
 
     generation=int(exam.get("upload_generation",0))
@@ -611,7 +611,7 @@ def v4_homepage():
         st.markdown("#### Examination settings")
         choices=["Automatic best available"]+sorted(candidates)
         saved_choice=exam.get("selected_model","Automatic best available")
-        selected_name=st.selectbox("Production model",choices,index=choices.index(saved_choice) if saved_choice in choices else 0,key="v4_model_selector_v41")
+        selected_name=st.selectbox("Production model",choices,index=choices.index(saved_choice) if saved_choice in choices else 0,format_func=lambda x: "Automatic selection" if x=="Automatic best available" else _model_label(x),key="v4_model_selector_v41")
         exam["selected_model"]=selected_name
         st.caption("Automatic uses the model selected in the existing production registry. The model comparison below is optional and runs sequentially.")
         start_scan=st.button("START COMPLETE AI SCAN",type="primary",use_container_width=True,disabled=uploaded is None or not candidates)
@@ -639,16 +639,16 @@ def v4_homepage():
                 exam["metadata_match_key"]=current_key
         except Exception as exc:
             exam.clear(); exam.update(upload_generation=generation,selected_model=selected_name,scan_status="invalid",errors={"validation":str(exc)})
-            st.error(f"Image validation failed: {exc}")
+            st.error("Image validation failed. Check that the selected file is a supported image.")
     elif exam.get("image_bytes"):
         data=exam["image_bytes"]
         try: rgb,metadata=decode_image(data); current_key=exam.get("result_key")
-        except Exception as exc: st.error(f"Stored session image could not be decoded: {exc}")
+        except Exception: st.error("The current session image could not be decoded.")
     else:
         st.info("Choose a dermoscopic image above to begin.")
         try:
             audit=json.loads((RESULTS/"dataset_audit.json").read_text(encoding="utf-8"))
-            st.caption(f"Local dataset audit: {audit.get('valid_image_files',0):,} validated images · seven categories.")
+            st.caption("Local reference audit is available.")
         except (OSError,ValueError): pass
 
     if start_scan and data is not None and rgb is not None and current_key:
@@ -661,7 +661,7 @@ def v4_homepage():
             progress.progress(value,text=label)
         try:
             _,checked_meta=decode_image(data); exam["metadata"]=checked_meta; stage("Image validated",.08)
-            stage("Exact-image HAM10000 metadata checked separately from model output",.11)
+            stage("Local reference records checked separately from model output",.11)
             quality=image_quality_metrics(rgb); exam["quality"]=quality; stage("Image quality measured",.16)
             result=_infer_bytes(data,uploaded.name if uploaded else exam.get("filename","image.jpg"),selected_name)
             probs=[float(result.get("probabilities",{}).get(code,0)) for code in CLASS_CODES]
@@ -688,7 +688,7 @@ def v4_homepage():
                 exam["color_texture"]=None; exam["errors"]["color_texture"]=str(exc); stage("Color and texture unavailable; error recorded",.77)
             try:
                 exam["explanation"]=_automatic_gradcam(rgb,result["predicted_code"])
-                stage("CNN Grad-CAM and Grad-CAM++ generated",.87)
+                stage("Supported explanation maps generated",.87)
             except Exception as exc:
                 exam["explanation"]=None; exam["errors"]["gradcam"]=str(exc); stage("Supported Grad-CAM unavailable; limitation recorded",.87)
             elapsed=time.perf_counter()-started; result["total_analysis_seconds"]=elapsed; exam["result"]=result
@@ -698,7 +698,7 @@ def v4_homepage():
             scan_area.empty(); st.rerun()
         except Exception as exc:
             exam["scan_status"]="failed"; exam["errors"]["inference"]=str(exc)
-            st.error(f"The existing production inference could not complete: {exc}")
+            st.error("The selected research candidate could not complete this analysis. Internal model details are withheld.")
         finally:
             scan_area.empty()
 
@@ -710,7 +710,7 @@ def v4_homepage():
     if exam.get("errors"):
         with st.container(border=True):
             st.markdown("**Analysis limitations or errors**")
-            for name,error in exam["errors"].items(): st.caption(f"{name.replace('_',' ').title()}: {error}")
+            for name,error in exam["errors"].items(): st.caption(f"{name.replace('_',' ').title()}: internal details are withheld; this analysis stage may be unavailable.")
 
     st.markdown("### Classification and uncertainty")
     c1,c2,c3=st.columns([1,1.4,1],gap="medium",vertical_alignment="top")
@@ -720,7 +720,7 @@ def v4_homepage():
             st.warning("Tentative model output: " + _disease(result["predicted_code"]) + f" ({result['predicted_code'].upper()}) · {result['probability']:.1%} model score")
         else:
             st.markdown(f"<div class='v4-callout'><div class='v4-title'>{_disease(result['predicted_code'])}</div><b>{result['predicted_code'].upper()} · {result['probability']:.1%} model score</b></div>",unsafe_allow_html=True)
-        st.caption(f"Model: {_model_label(result.get('model_name','Unavailable'))} · version {result.get('model_version','Unavailable')} · {result.get('elapsed_seconds',0):.2f}s inference")
+        st.caption(f"{_model_label(result.get('model_name','Unavailable'))} · {result.get('elapsed_seconds',0):.2f}s inference")
         st.caption(f"Examination {exam.get('examination_id','Unavailable')} · {result.get('timestamp_utc','Unavailable')} · clinical confirmation not provided")
         try:
             from src.educational_content import DIFFERENTIAL_CONTEXT
@@ -755,7 +755,7 @@ def v4_homepage():
         specific[0].metric(f"{CLASS_NAMES.get(predicted_code,'Predicted class')} · test precision",f"{float(rep.get('precision',float('nan'))):.3f}")
         specific[1].metric(f"{CLASS_NAMES.get(predicted_code,'Predicted class')} · test recall",f"{float(rep.get('recall',float('nan'))):.3f}")
         specific[2].metric(f"{CLASS_NAMES.get(predicted_code,'Predicted class')} · test F1",f"{float(rep.get('f1-score',float('nan'))):.3f}")
-        st.caption("Evaluation results come from the saved held-out test predictions and describe that dataset. They do not estimate whether this individual image is correctly classified.")
+        st.caption("Evaluation results come from saved held-out reference predictions. They do not estimate whether this individual image is correctly classified.")
     else:
         st.info("Held-out disease performance metrics and confusion graphs are unavailable: " + evaluation.get("reason","saved evaluation data not found."))
 
@@ -763,7 +763,7 @@ def v4_homepage():
     model_entry=registry().get("candidates",{}).get(result.get("model_name"),{})
     architecture=_model_label(result.get("model_name","Unavailable"))
     inference_time=float(result.get("elapsed_seconds") or 0.0)
-    st.write(f"**Selected model:** {architecture} | registry type {model_entry.get('kind','Unavailable')} | version {result.get('model_version','Unavailable')} | inference {inference_time:.2f} seconds.")
+    st.write(f"**Selected research model:** {architecture} | inference {inference_time:.2f} seconds.")
     st.write(f"**This image's score:** {float(result.get('probability',0)):.1%}. {explain_metric('model_score')}")
     if evaluation.get("available"):
         st.markdown(f"- **Overall accuracy ({evaluation['accuracy']:.1%}):** {explain_metric('accuracy')}\n- **Macro F1 ({evaluation['macro_f1']:.3f}):** {explain_metric('macro_f1')}\n- **Balanced accuracy ({evaluation['balanced_accuracy']:.3f}):** {explain_metric('balanced_accuracy')}\n- **{CLASS_NAMES.get(predicted_code,'Class')} precision ({float(rep.get('precision',0)):.3f}):** {explain_metric('precision')}\n- **{CLASS_NAMES.get(predicted_code,'Class')} recall ({float(rep.get('recall',0)):.3f}):** {explain_metric('recall')}\n- **{CLASS_NAMES.get(predicted_code,'Class')} F1 ({float(rep.get('f1-score',0)):.3f}):** {explain_metric('f1')}")
@@ -775,18 +775,15 @@ def v4_homepage():
     figures=build_figures(evaluation,result.get("probabilities",{}),predicted_code) if evaluation.get("available") else {}
     if figures:
         exam["graph_explanations"]={key:interpret_figure(fig,data_source="Saved held-out test predictions" if key not in {"top_three","current_scores","current_uncertainty"} else "Current production model output",limitation="Cohort or image pixel/model-score summary only; no chart is a diagnosis or personal clinical risk estimate.") for key,fig in figures.items() if hasattr(fig,"to_dict")}
-        demographics=build_dataset_demographic_figures()
-        figures.update({key:figure for key,figure in demographics.items() if hasattr(figure,"to_dict")})
-        exam["graph_explanations"].update({key:interpret_figure(fig,data_source="HAM10000_metadata.csv · dataset-level demographics",limitation="Describes HAM10000 metadata only; it is not current-patient history or a representative population estimate.") for key,fig in demographics.items() if hasattr(fig,"to_dict")})
         st.markdown("#### Main classification graph")
         if figures.get("top_three"):
             _show_explained_figure(figures["top_three"],key="v7_top_three_graph",height=300,source="Current production model output",limitation="Class scores summarize this model output only; they are not individual-image accuracy or disease probability.")
     if evaluation.get("available"):
         if report_mode=="Advanced Research Mode":
             st.markdown("#### Held-out model evaluation graphs")
-            graph_sources={"per_class_metrics":"Saved held-out test predictions and labels","confusion":"Saved held-out test predictions and labels","normalized_confusion":"Saved held-out test predictions and labels","roc":"Saved held-out test scores and labels","precision_recall":"Saved held-out test scores and labels","calibration":"Saved held-out test scores and labels","dataset_distribution":"Local HAM10000 dataset audit","test_uncertainty":"Saved held-out test score vectors","current_uncertainty":"Current production model output","disease_confusion":"Saved held-out test predictions and labels"}
-            graph_limits={"confusion":"Describes the held-out cohort, not this image or person.","normalized_confusion":"Rows are normalized within each true category; small supports can make proportions unstable.","calibration":"Descriptive bins from the saved test outputs; this chart does not fit or recalibrate the model.","roc":"Cohort-level ranking performance does not establish current-image correctness.","precision_recall":"Cohort-level precision and recall depend on the saved class prevalence.","dataset_distribution":"Counts describe this dataset and its sampling, not population prevalence."}
-            graph_order=[("per_class_metrics",370),("confusion",430),("normalized_confusion",430),("roc",370),("precision_recall",370),("calibration",370),("dataset_distribution",370),("test_uncertainty",300),("current_uncertainty",300)]
+            graph_sources={"per_class_metrics":"Saved held-out evaluation results","confusion":"Saved held-out evaluation results","normalized_confusion":"Saved held-out evaluation results","roc":"Saved held-out evaluation results","precision_recall":"Saved held-out evaluation results","calibration":"Saved held-out evaluation results","test_uncertainty":"Saved held-out evaluation scores","current_uncertainty":"Current model output","disease_confusion":"Saved held-out evaluation results"}
+            graph_limits={"confusion":"Describes the held-out cohort, not this image or person.","normalized_confusion":"Rows are normalized within each true category; small supports can make proportions unstable.","calibration":"Descriptive bins from the saved test outputs; this chart does not fit or recalibrate the model.","roc":"Cohort-level ranking performance does not establish current-image correctness.","precision_recall":"Cohort-level precision and recall depend on saved evaluation sampling."}
+            graph_order=[("per_class_metrics",370),("confusion",430),("normalized_confusion",430),("roc",370),("precision_recall",370),("calibration",370),("test_uncertainty",300),("current_uncertainty",300)]
             for key,height in graph_order:
                 figure=figures.get(key)
                 if figure:
@@ -801,13 +798,6 @@ def v4_homepage():
                 if error_analysis.get("most_common_missed_as"): st.write("Most common missed-as categories: " + "; ".join(f"{CLASS_NAMES[x['code']]} ({x['count']})" for x in error_analysis["most_common_missed_as"]))
                 if error_analysis.get("false_positive_sources"): st.write("Common false-positive sources for this category: " + "; ".join(f"{CLASS_NAMES[x['code']]} ({x['count']})" for x in error_analysis["false_positive_sources"]))
                 st.caption("Counts describe the held-out test images. They do not describe this current image or person.")
-            st.markdown("#### HAM10000 dataset demographics")
-            st.caption("These graphs use the local dataset metadata only; none shows information from the patient history questionnaire.")
-            for key,title in [("dataset_age","Age distribution"),("dataset_sex","Sex distribution"),("dataset_location","Anatomical location distribution")]:
-                if demographics.get(key):
-                    _show_explained_figure(demographics[key],key=f"v7_{key}",height=330,source="HAM10000_metadata.csv · dataset-level demographics",limitation="Describes this dataset and its missing-value pattern, not this individual or general population prevalence.")
-                else:
-                    st.info(f"{title} graph unavailable: {demographics.get('reason','metadata field missing or has no usable values')}.")
         else:
             st.markdown(f"**{CLASS_NAMES.get(predicted_code,'Predicted class')} historical test results:** precision {float(rep.get('precision',float('nan'))):.3f} · recall {float(rep.get('recall',float('nan'))):.3f} · F1 {float(rep.get('f1-score',float('nan'))):.3f}. These are cohort measurements, not current-image accuracy.")
 
@@ -931,25 +921,25 @@ def v4_homepage():
     left,right=st.columns([1.25,.75],gap="large",vertical_alignment="top")
     with left:
         choices_compare=sorted(candidates)
-        selected_compare=st.multiselect("Saved production models to compare (runs sequentially)",choices_compare,default=[result.get("model_name")] if result.get("model_name") in choices_compare else [],format_func=_model_label,key="v4_compare_v41")
+        selected_compare=st.multiselect("Available candidates to compare (runs sequentially)",choices_compare,default=[result.get("model_name")] if result.get("model_name") in choices_compare else [],format_func=_model_label,key="v4_compare_v41")
         if st.button("Run optional sequential comparison",key="v4_compare_run_v41",disabled=not selected_compare):
             try: exam["comparison"]=_agreement_for(data,exam.get("filename","image.jpg"),selected_compare,result["image_sha256"])
-            except Exception as exc: exam["errors"]["comparison"]=str(exc); st.error(f"Model comparison failed: {exc}")
+            except Exception: exam["errors"]["comparison"]="Candidate comparison failed."; st.error("Candidate comparison failed. Internal details are withheld.")
         payload=exam.get("comparison")
         if payload and payload.get("rows"):
             rows=payload["rows"]; st.dataframe(pd.DataFrame([{"Model":_model_label(r["model"]),"Prediction":f"{r['predicted_code'].upper()} · {_disease(r['predicted_code'])}","Score":r["score"],"Seconds":r["seconds"],"Agrees":r.get("agrees_with_ensemble")} for r in rows]),hide_index=True,use_container_width=True)
             comparison_scores=pd.DataFrame([{"Model":_model_label(r["model"]),"Disease category":_disease(code),"Model score":float(r["probabilities"][code])} for r in rows for code in CLASS_CODES])
-            comparison_fig=px.bar(comparison_scores,x="Model score",y="Disease category",color="Model",barmode="group",orientation="h",range_x=[0,1],title="Sequential saved-model probability comparison")
+            comparison_fig=px.bar(comparison_scores,x="Model score",y="Disease category",color="Model",barmode="group",orientation="h",range_x=[0,1],title="Sequential candidate score comparison")
             figures["model_comparison"]=comparison_fig
-            exam.setdefault("graph_explanations",{})["model_comparison"]=interpret_figure(comparison_fig,data_source="Current image output from sequential saved production models",limitation="Models may share data and errors; agreement is not independent confirmation.")
-            _show_explained_figure(comparison_fig,key="v7_model_comparison",height=390,source="Current image output from sequential saved production models",limitation="Models may share data and errors; agreement is not independent confirmation.")
+            exam.setdefault("graph_explanations",{})["model_comparison"]=interpret_figure(comparison_fig,data_source="Current image output from sequential candidates",limitation="Candidates may share data and errors; agreement is not independent confirmation.")
+            _show_explained_figure(comparison_fig,key="v7_model_comparison",height=390,source="Current image output from sequential candidates",limitation="Candidates may share data and errors; agreement is not independent confirmation.")
             consensus_matrix=np.asarray([[int(r["predicted_code"]==code) for code in CLASS_CODES] for r in rows],dtype=int)
             consensus_fig=go.Figure(go.Heatmap(z=consensus_matrix,x=[CLASS_NAMES[c] for c in CLASS_CODES],y=[_model_label(r["model"]) for r in rows],zmin=0,zmax=1,colorscale=[[0,"#EDF2F7"],[1,TEAL]],showscale=False,hovertemplate="%{y}<br>%{x}<br>predicted=%{z}<extra></extra>"))
-            consensus_fig.update_layout(title="Compared-model predictions by disease category",xaxis_title="Predicted category",yaxis_title="Saved model",height=max(220,90*len(rows)),margin=dict(l=10,r=10,t=44,b=100))
+            consensus_fig.update_layout(title="Candidate predictions by disease category",xaxis_title="Predicted category",yaxis_title="Candidate",height=max(220,90*len(rows)),margin=dict(l=10,r=10,t=44,b=100))
             figures["model_agreement"]=consensus_fig
-            exam.setdefault("graph_explanations",{})["model_agreement"]=interpret_figure(consensus_fig,data_source="Current image predictions from sequential production models",limitation="This binary agreement display compares saved model outputs; it does not measure clinical correctness.")
-            _show_explained_figure(consensus_fig,key="v7_model_agreement",height=max(220,90*len(rows)),source="Current image predictions from sequential production models",limitation="This binary agreement display compares saved model outputs; it does not measure clinical correctness.")
-            st.caption(f"Agreement with selected ensemble: {payload.get('agreement_count','Unavailable')} / {payload.get('model_count',len(rows))}. Agreement is not independent confirmation.")
+            exam.setdefault("graph_explanations",{})["model_agreement"]=interpret_figure(consensus_fig,data_source="Current image predictions from sequential candidates",limitation="This binary agreement display compares candidate outputs; it does not measure clinical correctness.")
+            _show_explained_figure(consensus_fig,key="v7_model_agreement",height=max(220,90*len(rows)),source="Current image predictions from sequential candidates",limitation="This binary agreement display compares candidate outputs; it does not measure clinical correctness.")
+            st.caption(f"Agreement with selected category: {payload.get('agreement_count','Unavailable')} / {payload.get('model_count',len(rows))}. Agreement is not independent confirmation.")
         else: st.caption("No comparison has been requested. Comparison is optional to limit extra compute and memory use.")
     with right:
         top=result.get("top_three",[])
@@ -981,21 +971,20 @@ def v4_homepage():
                 surface=cv2.resize(gray,(48,48),interpolation=cv2.INTER_AREA)
                 yy,xx=np.mgrid[0:surface.shape[0],0:surface.shape[1]]
                 st.plotly_chart(go.Figure(data=[go.Surface(x=xx,y=yy,z=surface,colorscale="Viridis",colorbar={"title":"Intensity"})]).update_layout(title="Downsampled grayscale pixel intensity",scene={"xaxis_title":"X pixel bin","yaxis_title":"Y pixel bin","zaxis_title":"Intensity (0–255)"},height=520,margin=dict(l=0,r=0,t=48,b=0)),use_container_width=True,config={"responsive":True})
-            except Exception as exc: st.error(f"3D intensity surface unavailable: {exc}")
+            except Exception: st.error("The optional surface view is unavailable.")
 
     st.markdown("### Download examination files")
     include_images=st.checkbox("Include uploaded and derived images in reports (I consent)",value=False,key=f"v5_report_image_consent_{exam.get('examination_id','new')}")
     include_history=st.checkbox("Include patient-reported history in downloaded reports and exports (I consent)",value=False,key=f"v7_report_history_consent_{exam.get('examination_id','new')}")
-    include_dataset_record=st.checkbox("Include the exact matched HAM10000 dataset row in downloads (I consent)",value=False,key=f"v7_dataset_record_consent_{exam.get('examination_id','new')}")
+    include_dataset_record=False
     report_exam=copy.deepcopy(exam)
     if not include_history:
         report_exam["patient_history"]={}
-    if not include_dataset_record:
-        report_exam["ham_metadata"]={}
+    report_exam["ham_metadata"]={}
     download_sections=build_report_sections(report_exam,evaluation,knowledge,error_analysis)
     download_reasoning=summarize_result(report_exam,evaluation)
     download_findings=download_reasoning.get("findings",[])
-    report_signature={"exam":exam.get("examination_id"),"image":result.get("image_sha256"),"probabilities":result.get("probabilities"),"history":report_exam.get("patient_history"),"dataset_record":report_exam.get("ham_metadata"),"metrics":exam.get("report_evaluation"),"sections":download_sections,"image_consent":include_images}
+    report_signature={"exam":exam.get("examination_id"),"image":result.get("image_sha256"),"probabilities":result.get("probabilities"),"history":report_exam.get("patient_history"),"metrics":exam.get("report_evaluation"),"sections":download_sections,"image_consent":include_images}
     signature=sha256(json.dumps(report_signature,sort_keys=True,default=str).encode("utf-8")).hexdigest()
     if not (validate_reasoning(download_reasoning)+validate_findings(download_findings)) and exam.get("report_signature")!=signature:
         report_images={}
@@ -1015,8 +1004,8 @@ def v4_homepage():
             exam["pdf"],exam["docx"]=build_reports(exam=report_exam,evaluation=evaluation,knowledge=knowledge,sections=download_sections,findings=download_findings,images=report_images,graph_explanations=exam.get("graph_explanations"))
             exam["report_signature"]=signature; exam["errors"].pop("report",None)
         except Exception as exc:
-            exam["pdf"]=None; exam["docx"]=None; exam["errors"]["report"]=str(exc)
-    export={"examination_id":exam.get("examination_id"),"timestamp_utc":result.get("timestamp_utc"),"filename":exam.get("filename"),"image_sha256":result.get("image_sha256"),"model_name":result.get("model_name"),"model_version":result.get("model_version"),"predicted_code":result.get("predicted_code"),"predicted_name":_disease(result.get("predicted_code")),"model_score":result.get("probability"),"uncertain":result.get("uncertain"),"uncertainty_details":result.get("uncertainty_details"),"calibration_status":result.get("calibration_status"),"probabilities":{code:{"name":_disease(code),"score":result.get("probabilities",{}).get(code)} for code in CLASS_CODES},"quality":quality,"morphology":seg.get("descriptors") if seg and seg.get("ok") else None,"abcde":abcde,"color_texture":{k:v for k,v in (feat or {}).items() if not isinstance(v,np.ndarray)},"patient_reported_history":report_exam.get("patient_history",{}) if include_history else None,"history_included_with_consent":bool(include_history),"ham10000_reference_metadata":report_exam.get("ham_metadata") or None,"dataset_record_included_with_consent":bool(include_dataset_record),"report_sections":download_sections,"validated_findings":download_findings,"report_validation_errors":validation_errors,"errors":exam.get("errors",{})}
+            exam["pdf"]=None; exam["docx"]=None; exam["errors"]["report"]="Report generation failed."
+    export={"examination_id":exam.get("examination_id"),"timestamp_utc":result.get("timestamp_utc"),"filename":exam.get("filename"),"image_sha256":result.get("image_sha256"),"selected_candidate":_model_label(result.get("model_name","")),"predicted_code":result.get("predicted_code"),"predicted_name":_disease(result.get("predicted_code")),"model_score":result.get("probability"),"uncertain":result.get("uncertain"),"uncertainty_details":result.get("uncertainty_details"),"calibration_status":result.get("calibration_status"),"probabilities":{code:{"name":_disease(code),"score":result.get("probabilities",{}).get(code)} for code in CLASS_CODES},"quality":quality,"morphology":seg.get("descriptors") if seg and seg.get("ok") else None,"abcde":abcde,"color_texture":{k:v for k,v in (feat or {}).items() if not isinstance(v,np.ndarray)},"patient_reported_history":report_exam.get("patient_history",{}) if include_history else None,"history_included_with_consent":bool(include_history),"report_sections":download_sections,"validated_findings":download_findings,"report_validation_errors":validation_errors,"errors":{key:"Internal error details withheld." for key in exam.get("errors",{})}}
     csv=pd.DataFrame([{"code":code.upper(),"disease":_disease(code),"model_score":result["probabilities"][code]} for code in CLASS_CODES]).to_csv(index=False)
     pdf_col,docx_col=st.columns(2,gap="medium")
     if exam.get("pdf"): pdf_col.download_button("Download professional PDF report",exam["pdf"],"dermascan_research_report.pdf","application/pdf",key="v5_pdf_download")
@@ -1039,7 +1028,7 @@ def v4_homepage():
                     pd.DataFrame([exam["patient_history"]]).T.rename(columns={0:"Patient-reported value"}).to_excel(writer,sheet_name="Patient history")
             xlsx_bytes=output.getvalue()
         except Exception as exc:
-            xlsx_bytes=None; st.caption(f"Excel export unavailable: {exc}")
+            xlsx_bytes=None; st.caption("Excel export unavailable.")
         if xlsx_bytes:
             st.download_button("Download Excel workbook",xlsx_bytes,"dermascan_research_data.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="v7_xlsx_download",use_container_width=True)
     with d3:
@@ -1084,7 +1073,7 @@ def v4_homepage():
                 bundle.writestr("result.json",json.dumps(export,indent=2,default=str))
                 bundle.writestr("probabilities.csv",csv)
                 bundle.writestr("graphs/graph_source_data.csv",pd.DataFrame(graph_data_rows,columns=["graph","series","x","y","z"]).to_csv(index=False))
-                bundle.writestr("README.txt","DermaScan AI research files. Model results are not diagnosis. Patient history, matched dataset row, and images are included only with separate consent. Graphs are generated from displayed model or saved evaluation data.\n")
+                bundle.writestr("README.txt","DermaScan AI research files. Outputs are not diagnoses. Patient history and images are included only with separate consent. Graphs are generated from the current analysis or saved evaluation data.\n")
                 if exam.get("pdf"): bundle.writestr("research_report.pdf",exam["pdf"])
                 if exam.get("docx"): bundle.writestr("research_report.docx",exam["docx"])
                 if xlsx_bytes: bundle.writestr("research_data.xlsx",xlsx_bytes)

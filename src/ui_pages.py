@@ -52,6 +52,17 @@ def model_options(include_ensemble=True) -> dict[str, Path]:
     return found
 
 
+def display_model_label(name: str) -> str:
+    """Return a UI-safe candidate label without exposing internal model IDs."""
+    if name in {"Automatic best available", "Automatic selection"}:
+        return "Automatic selection"
+    names = sorted(model_options())
+    try:
+        return f"Candidate {names.index(name) + 1}"
+    except ValueError:
+        return "Research model"
+
+
 def _ensure_session():
     if "v2_settings" not in st.session_state: st.session_state.v2_settings = load_settings()
     if "v2_inference_cache" not in st.session_state: st.session_state.v2_inference_cache = {}
@@ -131,7 +142,7 @@ def _upload_picker(label="Upload dermoscopic image(s)", key="image_upload", mult
                 st.caption(f"{uploaded.name} · {meta['width']} × {meta['height']} px · {meta['format']} · {len(data)/1024:.1f} KB · orientation {meta['orientation']}")
             except ValueError as exc:
                 st.error(f"{uploaded.name}: {exc}")
-        st.info("HAM10000 contains dermoscopic images. Ordinary photographs may be outside the model's validated domain; the app does not treat unsupported images as healthy skin.")
+        st.info("This tool is designed for dermoscopic images. Ordinary photographs may be outside its validated domain; the app does not treat unsupported images as healthy skin.")
     return files
 
 
@@ -175,7 +186,7 @@ def _agreement_for(data: bytes, filename: str, model_names: list[str], image_key
     _ensure_session()
     if cachekey in st.session_state.v2_analysis_cache: return st.session_state.v2_analysis_cache[cachekey]
     rows = []
-    bar = st.progress(0, text="Running existing models sequentially…")
+    bar = st.progress(0, text="Running existing candidates sequentially…")
     for i, name in enumerate(model_names):
         if name not in options: continue
         result = _infer_bytes(data, filename, name)
@@ -186,7 +197,7 @@ def _agreement_for(data: bytes, filename: str, model_names: list[str], image_key
                      "weight": next((x.get("weight") for x in ensemble_bundle.get("members", []) if x.get("name") == name), None),
                      "validation_macro_f1": registry().get("candidates", {}).get(name, {}).get("metrics", {}).get("macro_f1"),
                      "validation_balanced_accuracy": registry().get("candidates", {}).get(name, {}).get("metrics", {}).get("balanced_accuracy")})
-        bar.progress((i + 1) / max(1, len(model_names)), text=f"Finished {name}")
+        bar.progress((i + 1) / max(1, len(model_names)), text=f"Finished {display_model_label(name)}")
         gc.collect()
     bar.empty()
     if rows:
@@ -217,40 +228,42 @@ def home_dashboard():
     columns = st.columns(6)
     columns[0].metric("Audited images", f"{audit.get('valid_image_files', 0):,}" if audit else "Unavailable")
     columns[1].metric("Supported categories", len(CLASS_CODES))
-    columns[2].metric("Production models", len(options))
-    columns[3].metric("Selected model", reg.get("selected_model",{}).get("name", "Unavailable"))
+    columns[2].metric("Available candidates", len(options))
+    columns[3].metric("Selected model", display_model_label(reg.get("selected_model",{}).get("name", "Unavailable")))
     columns[4].metric("Test accuracy", f"{metrics['accuracy']:.1%}" if "accuracy" in metrics else "Unavailable")
     columns[5].metric("Test macro F1", f"{metrics['macro_f1']:.3f}" if "macro_f1" in metrics else "Unavailable")
     second = st.columns(4)
     second[0].metric("Test balanced accuracy", f"{metrics['balanced_accuracy']:.3f}" if "balanced_accuracy" in metrics else "Unavailable")
     second[1].metric("Completed local predictions", len(history))
     second[2].metric("Mean saved inference time", f"{avg_time:.2f} s" if avg_time is not None else "No saved predictions")
-    second[3].metric("Dataset near-duplicate pairs", audit.get("near_duplicate_pairs", "Unavailable"))
-    st.subheader("Dataset distribution")
+    second[3].metric("Near-duplicate pairs", audit.get("near_duplicate_pairs", "Unavailable"))
+    st.subheader("Category distribution")
     dist_path = RESULTS / "class_distribution.csv"
     if dist_path.exists():
         dist = pd.read_csv(dist_path)
         if {"dx", "count"}.issubset(dist.columns):
             fig = px.bar(dist, x="dx", y="count", color="dx", color_discrete_sequence=["#087E8B", "#12304A", "#31A6A6", "#6AA4B8", "#E39B54", "#53768C", "#97B8C8"],
-                         labels={"dx":"HAM10000 class", "count":"Images"})
+                         labels={"dx":"Category code", "count":"Images"})
             fig.update_layout(showlegend=False, margin=dict(l=8,r=8,t=20,b=8)); st.plotly_chart(fig, use_container_width=True)
     else: st.info("Stored class distribution is not available.")
     st.subheader("Workflow")
     flow=st.columns(5)
-    for col,label in zip(flow,["1 · Upload","2 · Validate","3 · Saved models","4 · Explain / compare","5 · Export report"]):
+    for col,label in zip(flow,["1 · Upload","2 · Validate","3 · Candidates","4 · Explain / compare","5 · Export report"]):
         col.markdown(f"<div style='padding:14px;border:1px solid #DCE6EC;border-radius:12px;background:#fff;text-align:center;font-weight:650'>{label}</div>",unsafe_allow_html=True)
     recent = history[:5]
     if recent:
         st.subheader("Recent prediction history")
-        st.dataframe(pd.DataFrame(recent, columns=["ID","UTC timestamp","Model","Predicted class","Model score","Uncertain","Seconds"]), hide_index=True, use_container_width=True)
+        recent_frame=pd.DataFrame(recent, columns=["ID","UTC timestamp","Model","Predicted class","Model score","Uncertain","Seconds"])
+        recent_frame["Model"]=recent_frame["Model"].map(display_model_label)
+        st.dataframe(recent_frame, hide_index=True, use_container_width=True)
     if _settings().get("developer_diagnostics"):
         with st.expander("Developer diagnostics", expanded=False):
-            st.json({"dataset_audit":audit,"selected_model":reg.get("selected_model"),
-                     "test_metric_source":str(TEST_METRICS.relative_to(ROOT)),"registry_candidates":list(reg.get("candidates",{}))})
+            st.json({"reference_audit_available":bool(audit),"selected_model":display_model_label(reg.get("selected_model",{}).get("name","")),
+                     "evaluation_artifact_available":bool(test),"candidate_count":len(reg.get("candidates",{}))})
 
 
 def ai_image_prediction():
-    _header("AI Image Prediction", "Run the registry-selected production model on a locally validated image.")
+    _header("AI Image Prediction", "Run the selected research candidate on a locally validated image.")
     st.info("The model was evaluated on dermoscopic images. Ordinary photographs may be outside its validated domain; the app never interprets an unsupported image as healthy.")
     uploads = _upload_picker("Upload one or more JPG, JPEG, PNG, or WebP images", "prediction_uploads", multiple=True)
     camera = st.camera_input("Optional camera capture", key="prediction_camera")
@@ -272,7 +285,7 @@ def ai_image_prediction():
     choices = ["Automatic best available"] + sorted(options)
     default_model = _settings().get("default_model", "Automatic best available")
     default_index = choices.index(default_model) if default_model in choices else 0
-    model_name = st.selectbox("Production model", choices, index=default_index, key="prediction_model")
+    model_name = st.selectbox("Production model", choices, index=default_index, format_func=display_model_label, key="prediction_model")
     filehash = sha256(data).hexdigest()
     current_key = _result_cache_key(data, selected_model().get("name") if model_name == "Automatic best available" else model_name)
     if st.session_state.get("v2_result_key") and st.session_state.v2_result_key != current_key:
@@ -292,7 +305,7 @@ def ai_image_prediction():
                     rowid=add_prediction(result["model_name"],result["predicted_code"],result["probability"],result["uncertain"],result["elapsed_seconds"])
                     result["history_saved"]=True; result["history_id"]=rowid
             st.success("Analysis complete. Model output is a research result, not a diagnosis.")
-        except Exception as exc: st.error(f"Image analysis could not be completed: {exc}")
+        except Exception: st.error("Image analysis could not be completed. Internal details are withheld.")
     result = st.session_state.get("v2_last_result")
     if not result or result.get("image_sha256") != filehash or result.get("model_name") != (selected_model().get("name") if model_name == "Automatic best available" else model_name):
         return
@@ -304,12 +317,11 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
     details = result.get("uncertainty_details", {})
     if result.get("uncertain"): st.warning("Uncertainty heuristic requests review: " + ", ".join(details.get("reasons", [])))
     else: st.info("No configured uncertainty heuristic was triggered; this does not establish diagnostic certainty.")
-    tabs = st.tabs(["Prediction overview","Class probabilities","Model agreement","Image quality","Lesion features","Explainable AI","Research interpretation","Download report"])
+    tabs = st.tabs(["Prediction overview","Class probabilities","Candidate agreement","Image quality","Lesion features","Explainable AI","Research interpretation","Download report"])
     with tabs[0]:
         col1,col2=st.columns([1,1.2]); col1.image(rgb, caption=filename, use_container_width=True)
         col2.metric("Top class model score", f"{result['probability']:.1%}")
-        col2.write(f"**Selected model:** {result.get('model_name',result.get('model'))}")
-        col2.write(f"**Model version:** {result.get('model_version','Unavailable')}")
+        col2.write(f"**Selected research model:** {display_model_label(result.get('model_name',result.get('model')))}")
         col2.write(f"**Prediction time (UTC):** {result.get('timestamp_utc','Unavailable')}")
         col2.write(f"**Inference time:** {result.get('elapsed_seconds',0):.2f} s")
         col2.write(f"**Image quality indicator:** {result.get('quality',{}).get('status','Unavailable')}")
@@ -322,7 +334,7 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
         else:
             selected_name=selected_model().get("name")
             defaults=([selected_name] if selected_name in names else [])+[n for n in names if n!=selected_name][:2]
-            chosen=st.multiselect("Existing models to compare", names, default=defaults, key="result_agreement_models")
+            chosen=st.multiselect("Existing candidates to compare", names, default=defaults, format_func=display_model_label, key="result_agreement_models")
             if st.button("Run sequential model comparison", key="result_agreement_run"):
                 payload=_agreement_for(data,filename,chosen,result["image_sha256"])
                 payload["image_key"]=result["image_sha256"]
@@ -330,18 +342,18 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
             payload=st.session_state.get("v2_last_agreement")
             if payload and payload.get("image_key") != result["image_sha256"]: payload=None
             if payload:
-                st.metric("Models matching selected ensemble class", f"{payload.get('agreement_count','—')} / {payload.get('model_count',0)}")
+                st.metric("Candidates matching selected category", f"{payload.get('agreement_count','—')} / {payload.get('model_count',0)}")
                 rows=payload["rows"]
-                st.dataframe(pd.DataFrame([{k:r[k] for k in ("model","predicted_code","predicted_name","score","seconds","agrees_with_ensemble","weight","validation_macro_f1","validation_balanced_accuracy")} for r in rows]), hide_index=True, use_container_width=True)
+                st.dataframe(pd.DataFrame([{**{k:r[k] for k in ("predicted_code","predicted_name","score","seconds","validation_macro_f1","validation_balanced_accuracy")},"candidate":display_model_label(r["model"]),"agrees":r.get("agrees_with_ensemble")} for r in rows]), hide_index=True, use_container_width=True)
                 if rows:
-                    probs=pd.DataFrame([{"model":r["model"],**r["probabilities"]} for r in rows]).melt(id_vars="model",var_name="class",value_name="model score")
-                    st.plotly_chart(px.bar(probs,x="class",y="model score",color="model",barmode="group",range_y=[0,1]),use_container_width=True)
-                    weighted=[{"model":r["model"],"class":code,"weighted contribution":float(r["weight"])*float(r["probabilities"][code])}
+                    probs=pd.DataFrame([{"candidate":display_model_label(r["model"]),**r["probabilities"]} for r in rows]).melt(id_vars="candidate",var_name="class",value_name="model score")
+                    st.plotly_chart(px.bar(probs,x="class",y="model score",color="candidate",barmode="group",range_y=[0,1]),use_container_width=True)
+                    weighted=[{"candidate":display_model_label(r["model"]),"class":code,"weighted contribution":float(r["weight"])*float(r["probabilities"][code])}
                               for r in rows if isinstance(r.get("weight"),(int,float)) for code in CLASS_CODES]
                     if weighted:
-                        st.plotly_chart(px.bar(pd.DataFrame(weighted),x="class",y="weighted contribution",color="model",barmode="stack",
-                            title="Stored ensemble member contributions"),use_container_width=True)
-                    pred=[r["predicted_code"] for r in rows]; matrix=pd.DataFrame([[int(a==b) for b in pred] for a in pred],index=[r["model"] for r in rows],columns=[r["model"] for r in rows])
+                        st.plotly_chart(px.bar(pd.DataFrame(weighted),x="class",y="weighted contribution",color="candidate",barmode="stack",
+                            title="Stored candidate contributions"),use_container_width=True)
+                    pred=[r["predicted_code"] for r in rows]; labels=[display_model_label(r["model"]) for r in rows]; matrix=pd.DataFrame([[int(a==b) for b in pred] for a in pred],index=labels,columns=labels)
                     st.plotly_chart(px.imshow(matrix,text_auto=True,color_continuous_scale="Teal",labels={"x":"Model","y":"Model","color":"Same class"}),use_container_width=True)
             else: st.caption("Comparison is opt-in and runs only the models you select, one at a time.")
     with tabs[3]:
@@ -370,7 +382,7 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
         deep = {name:path for name,path in model_options(include_ensemble=False).items() if path.suffix==".keras"}
         if not deep: st.info("No saved neural network is available for Grad-CAM.")
         else:
-            explain_name=st.selectbox("Explanation source model",sorted(deep),index=sorted(deep).index("cnn") if "cnn" in deep else 0,key="explain_model")
+            explain_name=st.selectbox("Explanation source",sorted(deep),index=sorted(deep).index("cnn") if "cnn" in deep else 0,format_func=display_model_label,key="explain_model")
             explain_class=st.selectbox("Class score to explain",[f"{c} · {CLASS_NAMES[c]}" for c in CLASS_CODES],key="explain_class")
             opacity=st.slider("Heatmap opacity",0.1,0.9,float(_settings().get("heatmap_opacity",0.45)),0.05,key="explain_opacity")
             cmap=st.selectbox("Colormap",["jet","turbo","magma","viridis"],index=0,key="explain_cmap")
@@ -381,7 +393,7 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
                     from src.gradcam import gradcam
                     from src.gradcam_plus import gradcam_plus
                     model=load_dl_model(tf,deep[explain_name],compile=False)
-                    if not any(isinstance(layer,tf.keras.layers.Conv2D) for layer in model.layers): raise ValueError("This architecture does not expose a supported convolutional explanation layer.")
+                    if not any(isinstance(layer,tf.keras.layers.Conv2D) for layer in model.layers): raise ValueError("The selected research model does not expose a supported explanation layer.")
                     code=explain_class.split(" · ")[0]; classidx=CLASS_CODES.index(code)
                     image=np.asarray(Image.fromarray(rgb).resize((int(model.input_shape[2]),int(model.input_shape[1]))),dtype=np.uint8).astype(np.float32)
                     hm=gradcam(model,image,class_index=classidx); hp=gradcam_plus(model,image,class_index=classidx)
@@ -393,19 +405,19 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
                         return np.uint8(np.clip(rgb*(1-opacity)+colored*opacity,0,255))
                     st.session_state.v2_explanation={"model":explain_name,"code":code,"image_key":result["image_sha256"],"gradcam":hm,"gradcam_plus":hp,
                         "overlay":overlay(hm),"overlay_plus":overlay(hp),"rgb":rgb.copy()}
-                except Exception as exc: st.info(f"Explanation unavailable for this model: {exc}")
+                except Exception: st.info("An explanation is unavailable for this candidate. Internal details are withheld.")
             exp=st.session_state.get("v2_explanation")
             if exp and exp["model"]==explain_name and exp.get("image_key")==result["image_sha256"]:
                 cols=st.columns(4)
                 for c,key,title in zip(cols,["rgb","overlay","overlay_plus","gradcam"],["Preprocessed image","Grad-CAM overlay","Grad-CAM++ overlay","Grad-CAM heatmap"]): c.image(exp[key],caption=title,use_container_width=True)
                 png=BytesIO(); Image.fromarray(exp["overlay"]).save(png,format="PNG")
-                st.download_button("Download heatmap overlay",png.getvalue(),f"{exp['model']}_{exp['code']}_gradcam.png","image/png",key="download_heatmap")
-                st.caption(f"Explanation source: saved {exp['model']} model · explained score: {CLASS_NAMES[exp['code']]}. Heatmaps are not lesion boundaries.")
+                st.download_button("Download heatmap overlay",png.getvalue(),f"candidate_{exp['code']}_heatmap.png","image/png",key="download_heatmap")
+                st.caption(f"Explanation source: {display_model_label(exp['model'])} · explained category: {CLASS_NAMES[exp['code']]}. Heatmaps are not lesion boundaries.")
     with tabs[6]:
         st.write(f"The model's leading dataset category is **{CLASS_NAMES[result['predicted_code']]}** ({result['predicted_code'].upper()}).")
-        st.write("This output describes the model's pattern match to HAM10000 labels. It does not establish whether a lesion is benign or malignant in an individual.")
+        st.write("This output describes the model's pattern match to reference categories. It does not establish whether a lesion is benign or malignant in an individual.")
         st.write("Image score: **"+result.get("calibration_status","Model scores")+"**. A calibrated score is still not a patient-specific probability or clinical risk estimate.")
-        st.write("HAM10000 contains repeated lesions and no verified patient identifiers. The stored lesion-level split cannot guarantee patient-independent evaluation.")
+        st.write("The source collection contains repeated lesions and no verified patient identifiers. The stored lesion-level split cannot guarantee patient-independent evaluation.")
         st.info("Seek qualified medical assessment for a new, changing, bleeding, symptomatic, or concerning lesion. Do not use this app to delay care.")
     with tabs[7]:
         st.write("Create an AI research analysis report. The uploaded image is included only if you explicitly opt in below.")
@@ -424,10 +436,10 @@ def _render_prediction_report(result: dict, data: bytes, rgb: np.ndarray, filena
                     image_bytes=data if include else None,quality=image_quality_metrics(rgb),
                     descriptors=st.session_state.get("v2_last_segmentation",{}).get("descriptors") if st.session_state.get("v2_last_segmentation",{}).get("image_key")==result["image_sha256"] else None,heatmap_png=heat)
                 st.session_state.v2_pdf=pdf
-            except Exception as exc: st.error(f"Report generation failed: {exc}")
+            except Exception: st.error("Report generation failed. Internal details are withheld.")
         if st.session_state.get("v2_pdf"):
             st.download_button("Download PDF report",st.session_state.v2_pdf,"dermascan_research_analysis.pdf","application/pdf",key="download_pdf")
-        row={"image_sha256":result["image_sha256"],"timestamp_utc":result["timestamp_utc"],"model":result.get("model_name"),
+        row={"image_sha256":result["image_sha256"],"timestamp_utc":result["timestamp_utc"],"model":display_model_label(result.get("model_name")),
              "predicted_code":result["predicted_code"],"predicted_name":result["predicted_name"],"probability":result["probability"],
              "uncertain":result["uncertain"],"probabilities":result["probabilities"]}
         st.download_button("Download result JSON",json.dumps(row,indent=2),"dermascan_prediction.json","application/json",key="download_json")
@@ -521,7 +533,7 @@ def explainable_ai_studio():
 
 
 def model_agreement_analysis():
-    _header("Model Agreement Analysis", "Compare real predictions from selected saved models, sequentially.")
+    _header("Model Agreement Analysis", "Compare real predictions from selected research candidates, sequentially.")
     upload=_upload_picker("Choose one image", "agreement_image")
     if not upload: return
     data=upload.getvalue()
@@ -529,23 +541,24 @@ def model_agreement_analysis():
     except ValueError as exc: st.error(str(exc)); return
     st.image(rgb,width=480)
     names=list(model_options())
-    if len(names)<2: st.info("Only one production model is available; agreement cannot be calculated."); return
+    if len(names)<2: st.info("Only one research candidate is available; agreement cannot be calculated."); return
     selected_name=selected_model().get("name")
     defaults=([selected_name] if selected_name in names else [])+[n for n in names if n!=selected_name][:2]
-    chosen=st.multiselect("Models to run sequentially",names,default=defaults,key="agreement_models")
+    chosen=st.multiselect("Candidates to run sequentially",names,default=defaults,format_func=display_model_label,key="agreement_models")
     key=sha256(data).hexdigest()
-    if st.button("Run selected models",type="primary",key="agreement_run"):
+    if st.button("Run selected candidates",type="primary",key="agreement_run"):
         st.session_state.page_agreement={**_agreement_for(data,upload.name,chosen,key),"image_key":key}
     result=st.session_state.get("page_agreement")
     if result and result.get("image_key")!=key: result=None
     if result and result.get("rows"):
-        st.metric("Models agreeing with ensemble class",f"{result['agreement_count']} / {result['model_count']}" if result["agreement_count"] is not None else "Ensemble unavailable")
-        df=pd.DataFrame([{k:r[k] for k in ("model","predicted_code","predicted_name","score","seconds","agrees_with_ensemble","weight","validation_macro_f1","validation_balanced_accuracy")} for r in result["rows"]])
+        st.metric("Candidates with matching category",f"{result['agreement_count']} / {result['model_count']}" if result["agreement_count"] is not None else "Unavailable")
+        df=pd.DataFrame([{**{k:r[k] for k in ("predicted_code","predicted_name","score","seconds","validation_macro_f1","validation_balanced_accuracy")},"candidate":display_model_label(r["model"]),"agrees":r.get("agrees_with_ensemble")} for r in result["rows"]])
         st.dataframe(df,hide_index=True,use_container_width=True)
-        probs=pd.DataFrame([{"model":r["model"],**r["probabilities"]} for r in result["rows"]]).melt(id_vars="model",var_name="class",value_name="score")
-        st.plotly_chart(px.bar(probs,x="class",y="score",color="model",barmode="group",range_y=[0,1]),use_container_width=True)
+        probs=pd.DataFrame([{"candidate":display_model_label(r["model"]),**r["probabilities"]} for r in result["rows"]]).melt(id_vars="candidate",var_name="class",value_name="score")
+        st.plotly_chart(px.bar(probs,x="class",y="score",color="candidate",barmode="group",range_y=[0,1]),use_container_width=True)
         predicted=[r["predicted_code"] for r in result["rows"]]
-        matrix=pd.DataFrame([[int(a==b) for b in predicted] for a in predicted],index=[r["model"] for r in result["rows"]],columns=[r["model"] for r in result["rows"]])
+        labels=[display_model_label(r["model"]) for r in result["rows"]]
+        matrix=pd.DataFrame([[int(a==b) for b in predicted] for a in predicted],index=labels,columns=labels)
         st.plotly_chart(px.imshow(matrix,text_auto=True,labels={"x":"Model","y":"Model","color":"Same class"}),use_container_width=True)
 
 
@@ -554,7 +567,7 @@ def image_comparison():
     files=_upload_picker("Upload two or more images", "comparison_images",multiple=True)
     if not files or len(files)<2: st.info("Choose at least two images to compare."); return
     selected_names=st.multiselect("Images to include",[f.name for f in files],default=[f.name for f in files[:min(4,len(files))]],key="comparison_selection")
-    model=st.selectbox("Saved model for image scoring",["Automatic best available"]+sorted(model_options()),key="comparison_model")
+    model=st.selectbox("Saved model for image scoring",["Automatic best available"]+sorted(model_options()),format_func=display_model_label,key="comparison_model")
     if st.button("Compare images",key="comparison_run"):
         out=[]; progress=st.progress(0,text="Comparing images…")
         for i,file in enumerate([f for f in files if f.name in selected_names]):
@@ -584,7 +597,7 @@ def batch_classification():
     if not uploads: return
     options=model_options()
     if not options: st.error("No registered production model is available."); return
-    name=st.selectbox("Saved model",["Automatic best available"]+sorted(options),key="batch_model")
+    name=st.selectbox("Saved model",["Automatic best available"]+sorted(options),format_func=display_model_label,key="batch_model")
     if st.button("Classify batch",type="primary",key="batch_run"):
         rows=[]; errors=[]; bar=st.progress(0,text="Starting sequential batch inference…")
         for i,u in enumerate(uploads):
@@ -611,80 +624,40 @@ def batch_classification():
 
 
 def dataset_analytics():
-    _header("Dataset Analytics", "Read-only views of existing HAM10000 metadata, audit, and split artifacts.")
-    audit=_json(AUDIT_PATH,{}) or {}; cols=st.columns(5)
-    cols[0].metric("Valid images",f"{audit.get('valid_image_files',0):,}" if audit else "Unavailable")
-    cols[1].metric("Metadata rows",f"{audit.get('metadata_rows',0):,}" if audit else "Unavailable")
-    cols[2].metric("Invalid files",audit.get("invalid_image_files","Unavailable"))
-    cols[3].metric("Missing images",audit.get("missing_images","Unavailable"))
-    cols[4].metric("Near-duplicate pairs",audit.get("near_duplicate_pairs","Unavailable"))
-    split_path=ROOT/"dataset"/"splits"
-    splits=[]
-    for name in ("train","validation","test"):
-        path=split_path/f"{name}.csv"
-        if path.exists():
-            df=pd.read_csv(path,usecols=["dx"]); counts=df.dx.value_counts().reindex(CLASS_CODES,fill_value=0)
-            splits.append({"partition":name,"images":len(df),"distinct_classes":int((counts>0).sum()),**{c:int(counts[c]) for c in CLASS_CODES}})
-    if splits:
-        st.subheader("Existing split counts")
-        splitdf=pd.DataFrame(splits); st.dataframe(splitdf,hide_index=True,use_container_width=True)
-        long=splitdf.melt(id_vars=["partition","images","distinct_classes"],value_vars=list(CLASS_CODES),var_name="class",value_name="images per class")
-        st.plotly_chart(px.bar(long,x="class",y="images per class",color="partition",barmode="group"),use_container_width=True)
-    else: st.info("Existing split summaries are unavailable.")
-    dist_path=RESULTS/"class_distribution.csv"
-    if dist_path.exists():
-        dist=pd.read_csv(dist_path)
-        if {"dx","count"}.issubset(dist.columns):
-            st.subheader("Dataset class imbalance")
-            fig=px.bar(dist,x="dx",y="count",color="count",color_continuous_scale="Teal",labels={"dx":"Class","count":"Images"})
-            st.plotly_chart(fig,use_container_width=True)
-            if len(dist): st.caption(f"Largest to smallest class count ratio: {dist['count'].max()/max(dist['count'].min(),1):.1f}:1")
-    manifest_path=RESULTS/"clean_dataset_manifest.csv"
-    if manifest_path.exists():
-        st.subheader("Metadata distributions")
-        manifest=pd.read_csv(manifest_path)
-        cols=[c for c in ("age","sex","localization","dx_type") if c in manifest]
-        selected=st.selectbox("Metadata field",cols,key="dataset_field") if cols else None
-        if selected:
-            counts=manifest[selected].fillna("Missing").astype(str).value_counts().rename_axis(selected).reset_index(name="count")
-            st.plotly_chart(px.bar(counts,x=selected,y="count",color=selected),use_container_width=True)
-            st.dataframe(counts,hide_index=True,use_container_width=True)
-        with st.expander("Search dataset metadata"):
-            query=st.text_input("Filter rows by text",key="dataset_search")
-            view=manifest
-            if query:
-                mask=manifest.astype(str).apply(lambda col:col.str.contains(query,case=False,na=False)).any(axis=1); view=manifest[mask]
-            st.dataframe(view.head(500),hide_index=True,use_container_width=True)
-            st.caption(f"Showing up to 500 of {len(view):,} matching rows.")
-    with st.expander("Audit details"):
-        st.json(audit)
-    st.caption("This page reads saved artifacts only. It does not rewrite the dataset, partitions, or audit outputs.")
+    _header("Reference Data", "Local source identifiers, records, and composition details are withheld from the application view.")
+    audit=_json(AUDIT_PATH,{}) or {}
+    st.info("Reference source names, file paths, metadata, and composition statistics are not shown here.")
+    st.caption("Local reference audit: " + ("available" if audit else "unavailable"))
 
 
 def model_performance():
-    _header("Model Performance", "Explore existing validation comparisons and the untouched held-out test evaluation.")
+    _header("Candidate Performance", "Explore validation comparisons and the held-out test evaluation.")
     reg=registry(); candidates=reg.get("candidates",{})
     leaderboard_path=RESULTS/"metrics"/"validation_leaderboard.csv"
     if leaderboard_path.exists():
         df=pd.read_csv(leaderboard_path)
         st.subheader("Validation leaderboard")
         st.caption("Validation metrics were used for model selection. They are not test metrics.")
-        keep=[c for c in ("name","kind","macro_f1","balanced_accuracy","melanoma_sensitivity","accuracy") if c in df]
-        st.dataframe(df[keep].sort_values("macro_f1",ascending=False),hide_index=True,use_container_width=True)
-        if "macro_f1" in df and "name" in df:
-            st.plotly_chart(px.bar(df.sort_values("macro_f1",ascending=True),x="macro_f1",y="name",orientation="h",color="kind",labels={"macro_f1":"Validation macro F1","name":"Model"}),use_container_width=True)
+        ranked=df.sort_values("macro_f1",ascending=False).reset_index(drop=True)
+        ranked["candidate"]=[f"Candidate {i+1}" for i in range(len(ranked))]
+        keep=[c for c in ("candidate","macro_f1","balanced_accuracy","melanoma_sensitivity","accuracy") if c in ranked]
+        st.dataframe(ranked[keep],hide_index=True,use_container_width=True)
+        if "macro_f1" in ranked and "name" in ranked:
+            chart=ranked.sort_values("macro_f1",ascending=True).copy()
+            chart["candidate"]=[f"Candidate {i+1}" for i in range(len(chart))]
+            st.plotly_chart(px.bar(chart,x="macro_f1",y="candidate",orientation="h",labels={"macro_f1":"Validation macro F1","candidate":"Research candidate"}),use_container_width=True)
     else: st.info("No validation leaderboard has been saved.")
     selected=reg.get("selected_model",{}); test=_json(TEST_METRICS,{}) or {}
     if test:
-        st.subheader("Selected model · held-out test")
+        st.subheader("Selected candidate · held-out test")
         st.caption(f"Selected on validation only. Test set size: {test.get('n','Unavailable'):,} images.")
         metrics=[("Accuracy",test.get("accuracy")),("Macro F1",test.get("macro_f1")),("Balanced accuracy",test.get("balanced_accuracy")),
                  ("Melanoma sensitivity",test.get("melanoma_sensitivity")),("Macro ROC-AUC OVR",test.get("macro_roc_auc_ovr")),
                  ("Weighted F1",test.get("classification_report",{}).get("weighted avg",{}).get("f1-score"))]
         cols=st.columns(3)
         for i,(name,value) in enumerate(metrics): cols[i%3].metric(name,f"{value:.3f}" if isinstance(value,(float,int)) else "Unavailable")
-        st.warning("The test results are from the saved held-out evaluation. Patient independence cannot be guaranteed because HAM10000 has no verified patient identifiers.")
-        tabs=st.tabs(["Confusion matrix","Per-class report","ROC and calibration","Training history","Model details"])
+        st.warning("The test results are from the saved held-out evaluation. Patient independence cannot be guaranteed because verified patient identifiers are unavailable.")
+        tabs=st.tabs(["Confusion matrix","Per-class report","ROC and calibration","Training history","Selection summary"])
         with tabs[0]:
             cm=pd.DataFrame(test.get("confusion_matrix",[]),index=CLASS_CODES,columns=CLASS_CODES)
             if not cm.empty: st.plotly_chart(px.imshow(cm,text_auto=True,color_continuous_scale="Teal",labels={"x":"Predicted","y":"True","color":"Images"}),use_container_width=True)
@@ -719,12 +692,8 @@ def model_performance():
             if stages: st.dataframe(pd.DataFrame([{"stage":name,**value} for name,value in stages.items()]),hide_index=True,use_container_width=True)
             else: st.info("Training history artifact is unavailable.")
         with tabs[4]:
-            st.write(f"**Selected:** {selected.get('name','Unavailable')} · **artifact:** `{selected.get('path','Unavailable')}`")
-            ens=_json(MODELS/"ensemble"/"ensemble.json",{}) or {}
-            if ens.get("members"): st.dataframe(pd.DataFrame(ens["members"]),hide_index=True,use_container_width=True)
-            for name,item in candidates.items():
-                with st.expander(name):
-                    st.write({"architecture_type":item.get("kind"),"artifact":item.get("path"),"validation_metrics":item.get("metrics"),"calibration":item.get("calibration")})
+            st.write(f"**Selected:** {display_model_label(selected.get('name',''))}")
+            st.caption("Internal architecture names, file paths, and registry identifiers are withheld from this view.")
     else: st.info("Held-out test evaluation artifact is unavailable; no test metrics are displayed.")
 
 
@@ -737,6 +706,7 @@ def prediction_history():
     rows=list_predictions()
     if not rows: st.info("No stored prediction records. Enable the opt-in above from this page or choose metadata saving before a prediction."); return
     frame=pd.DataFrame(rows,columns=["id","timestamp","model","predicted_class","model_score","uncertain","inference_seconds"])
+    frame["model"]=frame["model"].map(display_model_label)
     frame["timestamp"]=pd.to_datetime(frame["timestamp"],utc=True,errors="coerce")
     left,right=st.columns(2)
     models=left.multiselect("Filter models",sorted(frame.model.unique()),default=sorted(frame.model.unique()))
@@ -786,15 +756,17 @@ def research_report_center():
             pdf=build_research_pdf(result,result.get("model_name","unknown"),validation,_json(TEST_METRICS,{}),data,quality,
                                    st.session_state.get("v2_last_segmentation",{}).get("descriptors"),heat)
             st.session_state.v2_report_pdf=pdf
-        except Exception as exc: st.error(f"Report generation failed: {exc}")
+        except Exception: st.error("Report generation failed. Internal details are withheld.")
     if st.session_state.get("v2_report_pdf"):
         st.download_button("Download PDF research analysis",st.session_state.v2_report_pdf,"dermascan_research_analysis.pdf","application/pdf",key="center_report_download")
-        st.download_button("Download result JSON",json.dumps(result,indent=2),"dermascan_result.json","application/json",key="center_json_download")
+        public_result={k:v for k,v in result.items() if k not in {"model_name","model_version"}}
+        public_result["selected_candidate"]=display_model_label(result.get("model_name",""))
+        st.download_button("Download result JSON",json.dumps(public_result,indent=2),"dermascan_result.json","application/json",key="center_json_download")
 
 
 def lesion_encyclopedia():
-    _header("Skin Lesion Encyclopedia", "Static educational context for the seven HAM10000 categories.")
-    details={"akiec":"The HAM10000 category includes actinic keratoses and intraepithelial carcinoma. These labels span precancerous and in-situ disease contexts.",
+    _header("Skin Lesion Encyclopedia", "Static educational context for the seven supported categories.")
+    details={"akiec":"This category includes actinic keratoses and intraepithelial carcinoma. These labels span precancerous and in-situ disease contexts.",
         "bcc":"Basal cell carcinoma is a common skin cancer arising from basal cells; clinical assessment is needed.",
         "bkl":"Benign keratosis-like lesions is a dataset category grouping several benign-appearing lesion types.",
         "df":"Dermatofibroma is a usually benign fibrous skin nodule.",
@@ -805,7 +777,7 @@ def lesion_encyclopedia():
           ("American Academy of Dermatology: actinic keratosis","https://www.aad.org/public/diseases/skin-cancer/actinic-keratosis-overview"),
           ("American Academy of Dermatology: melanoma and ABCDE signs","https://www.aad.org/public/diseases/skin-cancer/types/common/melanoma/symptoms"),
           ("National Cancer Institute: melanoma","https://www.cancer.gov/types/skin/patient/melanoma-treatment-pdq"),
-          ("International Skin Imaging Collaboration: HAM10000 dataset","https://doi.org/10.1038/sdata.2018.161")]
+          ("Original research publication","https://doi.org/10.1038/sdata.2018.161")]
     for code,name in CLASS_NAMES.items():
         with st.expander(f"{code.upper()} · {name}"):
             st.write(details[code]); st.write("Model predictions cannot determine an individual's diagnosis or whether assessment is unnecessary.")
@@ -846,11 +818,11 @@ def system_monitor():
     cols[2].metric("CPU utilization",f"{cpu:.0f}%"); cols[3].metric("RAM usage",f"{vm.percent:.0f}%")
     cols=st.columns(3); cols[0].metric("RAM available",f"{vm.available/1024**3:.1f} / {vm.total/1024**3:.1f} GB"); cols[1].metric("Disk free",f"{disk.free/1024**3:.1f} GB"); cols[2].metric("Detected GPU",", ".join(gpus) if gpus else "Not detected")
     st.write({"Python":platform.python_version(),"TensorFlow":tf_version,"Streamlit":streamlit_version,
-              "Registered production model count":len(model_options()),"Last inference seconds":(_json(RESULTS/"metrics"/"inference_verification.json",{}) or {}).get("prediction_seconds","Unavailable")})
+              "Available research candidates":len(model_options()),"Last inference seconds":(_json(RESULTS/"metrics"/"inference_verification.json",{}) or {}).get("prediction_seconds","Unavailable")})
     files=[]
-    for name,item in reg.get("candidates",{}).items():
+    for index,(name,item) in enumerate(reg.get("candidates",{}).items(),start=1):
         path=MODELS/item.get("path","")
-        if path.exists(): files.append({"model":name,"kind":item.get("kind"),"size_mb":round(path.stat().st_size/1024**2,2),"artifact":item.get("path")})
+        if path.exists(): files.append({"candidate":f"Candidate {index}","stored artifact size (MB)":round(path.stat().st_size/1024**2,2)})
     st.dataframe(pd.DataFrame(files),hide_index=True,use_container_width=True)
 
 
@@ -864,7 +836,7 @@ def application_settings():
     settings["theme"]=st.selectbox("Theme",["Light","Dark"],index=["Light","Dark"].index(settings.get("theme","Light")),key="settings_theme")
     settings["chart_palette"]=st.selectbox("Chart palette",["teal","viridis","blues","sunset"],index=["teal","viridis","blues","sunset"].index(settings.get("chart_palette","teal")),key="settings_palette")
     choices=["Automatic best available"]+sorted(model_options())
-    pref=settings.get("default_model","Automatic best available"); settings["default_model"]=st.selectbox("Default registered model",choices,index=choices.index(pref) if pref in choices else 0,key="settings_default_model")
+    pref=settings.get("default_model","Automatic best available"); settings["default_model"]=st.selectbox("Default research candidate",choices,index=choices.index(pref) if pref in choices else 0,format_func=display_model_label,key="settings_default_model")
     settings["heatmap_opacity"]=st.slider("Heatmap opacity",0.1,0.9,float(settings.get("heatmap_opacity",0.45)),0.05,key="settings_opacity")
     cmaps=["jet","turbo","magma","viridis"]
     settings["heatmap_colormap"]=st.selectbox("Heatmap colormap",cmaps,index=cmaps.index(settings.get("heatmap_colormap","jet")) if settings.get("heatmap_colormap","jet") in cmaps else 0,key="settings_colormap")
@@ -880,8 +852,8 @@ def application_settings():
 
 
 def about_documentation():
-    _header("About and Documentation", "DermaScan AI V3.0 Pro research application")
-    st.markdown("""DermaScan AI is a local Streamlit research interface for seven HAM10000 categories. It uses only the production models and evaluation artifacts already stored in this project.
+    _header("About and Documentation", "Local research application")
+    st.markdown("""DermaScan AI is a local Streamlit research interface for seven supported categories. It uses saved research candidates and evaluation artifacts already stored in this project.
 
 **Workflow:** validate a supported image → run a selected saved model → inspect seven model scores, uncertainty, quality and optional explanations → export a research report.
 
@@ -889,7 +861,7 @@ def about_documentation():
 
 **Privacy:** image inference is local. Uploaded images are held in the current session only by default. Research case history requires a separate consent action; image retention requires its own additional consent. Existing prediction history remains metadata-only.
 
-**Limits:** HAM10000 contains repeated lesions and lacks verified patient IDs. Pixel segmentation, image quality thresholds, ABCDE descriptors, Grad-CAM, and uncertainty flags are research aids. They do not establish image suitability, lesion boundaries, cancer risk, stage, prognosis, or diagnosis. This application is not a medical device.
+**Limits:** The source collection contains repeated lesions and lacks verified patient IDs. Pixel segmentation, image quality thresholds, ABCDE descriptors, explanation heatmaps, and uncertainty flags are research aids. They do not establish image suitability, lesion boundaries, cancer risk, stage, prognosis, or diagnosis. This application is not a medical device.
 """)
     st.subheader("Current production evaluation")
     metrics=_json(TEST_METRICS,{}) or {}

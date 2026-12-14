@@ -55,8 +55,8 @@ def build_case_report(case_id: str, lesion_id: str, location: str, history: dict
     heading("1 · "+label(language,"summary"))
     table([["Field", "Recorded value"], ["Report ID", report_id], ["Examination ID", output.get("examination_id", "Session-only")],
            ["Anonymous case ID", case_id], ["Lesion ID", lesion_id], ["Generated UTC", datetime.now(timezone.utc).isoformat(timespec="seconds")],
-           ["Location (reported)", location], ["Model", output.get("model_name", "Unavailable")],
-           ["Model version", output.get("model_version", "Unavailable")], ["Inference time", f"{float(output.get('elapsed_seconds',0)):.2f} s"]],
+           ["Location (reported)", location], ["Selected research model", "Internal identifier withheld"],
+           ["Inference time", f"{float(output.get('elapsed_seconds',0)):.2f} s"]],
           [2.0*inch, 4.8*inch])
     heading("2 · "+label(language,"classification"))
     story.append(p("Primary model output: {} ({}), score {:.1%}. This is a model score, not a personal disease probability.".format(
@@ -115,7 +115,7 @@ def build_case_report(case_id: str, lesion_id: str, location: str, history: dict
     story.append(p("Changing, bleeding, non-healing, symptomatic, or concerning lesions warrant assessment by a qualified professional. A benign model label does not rule out skin cancer."))
     story.append(PageBreak()); heading("10 · "+label(language,"technical"))
     story.append(p(f"Language requested: {language}. PDF font used: {font}."))
-    story.append(p("HAM10000 image-level evaluation does not establish patient-level independence. The dataset lacks verified patient identifiers. Results may not generalize to other populations, devices, or acquisition conditions."))
+    story.append(p("Image-level evaluation does not establish patient-level independence. The source collection lacks verified patient identifiers. Results may not generalize to other populations, devices, or acquisition conditions."))
     if review:
         table([["Reviewer field","Recorded value"]]+[[str(k),str(v)] for k,v in review.items()], [2.4*inch,4.4*inch])
     else: story.append(p("Independent reviewer notes: Unavailable; this report is not marked as reviewed."))

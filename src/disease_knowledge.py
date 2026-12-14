@@ -43,7 +43,7 @@ _REFS = {
 _DATA = {
     "akiec": {
         "category": "Grouped keratinocytic lesions: actinic keratoses and intraepidermal carcinoma (including Bowen disease)",
-        "dataset_grouping": "AKIEC is a combined HAM10000 label. It does not distinguish actinic keratosis from intraepidermal carcinoma and must not be interpreted as one specific diagnosis.",
+        "dataset_grouping": "This combined category does not distinguish actinic keratosis from intraepidermal carcinoma and must not be interpreted as one specific diagnosis.",
         "definition": "Actinic keratosis is an atypical keratinocyte growth on chronically ultraviolet-damaged skin; intraepidermal carcinoma is a separate in-situ keratinocytic category. These distinct entities are grouped in this dataset label.",
         "simple_explanation": "The label covers a group of sun-damage-related keratinocyte lesions, including early abnormal growths. A model score cannot tell which grouped entity applies.",
         "origin": "Keratinocytes; actinic keratoses are associated with accumulated ultraviolet DNA damage.",
@@ -60,7 +60,7 @@ _DATA = {
     },
     "bcc": {
         "category": "Keratinocyte skin cancer",
-        "dataset_grouping": "The HAM10000 BCC label is a dataset class, not a diagnosis for a new image.",
+        "dataset_grouping": "This is a study category, not a diagnosis for a new image.",
         "definition": "Basal cell carcinoma is a skin cancer arising from basal keratinocyte lineage.",
         "simple_explanation": "BCC is a common type of skin cancer. A model category score does not confirm that it is present.",
         "origin": "Basal keratinocyte lineage; ultraviolet exposure is an important general risk factor.",
@@ -77,7 +77,7 @@ _DATA = {
     },
     "bkl": {
         "category": "Grouped benign keratosis-like lesion appearances",
-        "dataset_grouping": "BKL groups multiple benign-appearing entities in HAM10000, including seborrhoeic keratosis and solar lentigo-like lesions. It is not one specific disease.",
+        "dataset_grouping": "This category groups multiple benign-appearing entities, including seborrhoeic keratosis and solar lentigo-like lesions. It is not one specific disease.",
         "definition": "A dataset grouping for selected benign keratosis-like lesions rather than a single histopathologic diagnosis.",
         "simple_explanation": "The model associates the image with a group of benign-looking keratotic lesions; this does not prove the spot is benign.",
         "origin": "Varies across the grouped entities; may involve keratinocytes or other epidermal changes.",
@@ -94,7 +94,7 @@ _DATA = {
     },
     "df": {
         "category": "Benign fibrous skin nodule category",
-        "dataset_grouping": "The DF label represents dermatofibroma-like examples in HAM10000; image classification is not confirmation.",
+        "dataset_grouping": "The study label represents dermatofibroma-like examples; image classification is not confirmation.",
         "definition": "A dermatofibroma is a common benign fibrous nodule of the skin.",
         "simple_explanation": "Dermatofibroma is a benign fibrous skin growth, but this model label does not identify a real lesion with certainty.",
         "origin": "Fibroblast-rich fibrous tissue; exact cause can be unclear.",
@@ -145,7 +145,7 @@ _DATA = {
     },
     "vasc": {
         "category": "Grouped vascular lesion appearances",
-        "dataset_grouping": "VASC is a broad HAM10000 label for vascular-appearing lesions, not one specific vascular disease.",
+        "dataset_grouping": "This is a broad category for vascular-appearing lesions, not one specific vascular disease.",
         "definition": "Vascular skin lesions comprise multiple conditions involving blood vessels, from benign angiomas to other vascular abnormalities.",
         "simple_explanation": "The model sees visual patterns associated with a group of vascular lesions. It cannot identify a specific type from this score.",
         "origin": "Varies by entity and may involve blood vessel structure or endothelial cells.",
@@ -167,7 +167,7 @@ def get_disease_knowledge(code: str) -> dict:
     """Return an isolated copy for a known class; reject unknown codes."""
     key = str(code).lower()
     if key not in CLASS_CODES:
-        raise KeyError(f"Unknown HAM10000 class: {code}")
+        raise KeyError(f"Unknown classification category: {code}")
     return {"code": key, "abbreviation": key.upper(), "name": CLASS_NAMES[key],
             "full_medical_name": CLASS_NAMES[key], **deepcopy(_DATA[key]),
             "references": deepcopy(_REFS[key]), "reference_checked_on": REVIEWED_ON}

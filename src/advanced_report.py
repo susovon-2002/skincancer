@@ -42,7 +42,7 @@ def build_research_pdf(result: dict, model_name: str, validation_metrics: dict |
              Paragraph("AI Research Analysis · Educational use only", styles["Muted"]), Spacer(1, 12),
              Paragraph("Prediction summary", styles["Section"])]
     summary = [["Report ID", rid], ["Generated (UTC)", datetime.now(timezone.utc).isoformat(timespec="seconds")],
-               ["Model", model_name], ["Model version", str(result.get("model_version", "Unavailable"))],
+               ["Selected research model", "Internal identifier withheld"],
                ["Predicted category", f"{result.get('predicted_name','Unavailable')} ({result.get('predicted_code','')})"],
                ["Model score", f"{float(result.get('probability',0)):.1%}"],
                ["Uncertainty heuristic", "Review" if result.get("uncertain") else "No flag"],
@@ -98,6 +98,6 @@ def build_research_pdf(result: dict, model_name: str, validation_metrics: dict |
         details.append(Table(rows, colWidths=[3.2*inch,1.3*inch,2.35*inch]))
     if details: story += [PageBreak()] + details
     story += [Spacer(1, 12), Paragraph("Interpretation and limitations", styles["Section"]),
-              Paragraph("These are model outputs for research and education. A model score is not an individual's probability of disease. Image analysis, segmentation, ABCDE descriptors, and explanation heatmaps are experimental aids and do not establish a diagnosis, cancer risk, stage, prognosis, or treatment recommendation. The HAM10000 evaluation does not establish performance across all populations or imaging conditions. Consult a qualified dermatologist for medical assessment.", styles["BodyText"])]
+              Paragraph("These are model outputs for research and education. A model score is not an individual's probability of disease. Image analysis, segmentation, ABCDE descriptors, and explanation heatmaps are experimental aids and do not establish a diagnosis, cancer risk, stage, prognosis, or treatment recommendation. The evaluation does not establish performance across all populations or imaging conditions. Consult a qualified dermatologist for medical assessment.", styles["BodyText"])]
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buffer.getvalue()

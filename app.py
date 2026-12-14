@@ -55,7 +55,7 @@ with st.sidebar:
     st.markdown("### ◈ DermaScan AI PRO")
     st.caption("LOCAL DERMATOLOGY RESEARCH WORKSTATION")
     st.success("Research only · no diagnosis")
-    st.write(f"**Production model:** {_model_label(selected.get('name','Unavailable'))}")
+    st.write(f"**Selected candidate:** {_model_label(selected.get('name','Unavailable'))}")
     st.caption("Images stay in the current local session by default.")
 
 lang=settings.get("language","English")
@@ -81,14 +81,14 @@ pages={
         st.Page(reviewer_mode,title=label(lang,"review"),icon=":material/rate_review:"),
         st.Page(batch_classification,title="Batch Examination",icon=":material/library_add_check:"),
     ],
-    "Dataset Analytics": [
+    "Reference Data": [
         st.Page(advanced_image_analysis,title="Advanced Image Analytics",icon=":material/analytics:"),
         st.Page(dataset_analytics,title="Dataset Intelligence",icon=":material/monitoring:"),
     ],
-    "Model Performance": [
+    "Candidate Insights": [
         st.Page(model_performance,title="Model Performance",icon=":material/query_stats:"),
         st.Page(model_agreement_analysis,title="Model Consensus Analysis",icon=":material/hub:"),
-        st.Page(image_comparison,title="Algorithm and Image Comparison",icon=":material/compare:"),
+        st.Page(image_comparison,title="Candidate and Image Comparison",icon=":material/compare:"),
     ],
     "Reports": [
         st.Page(research_report_center,title="Research Report Center",icon=":material/description:"),

@@ -23,7 +23,7 @@ from src.image_analysis import (abcde_descriptors, color_texture_features, decod
 from src.localization import LANGUAGES, label
 from src.research_report_v3 import build_case_report
 from src.settings_manager import load_settings
-from src.ui_pages import _agreement_for, _header, _infer_bytes, _normalize_upload_result, _upload_picker, model_options, selected_model
+from src.ui_pages import _agreement_for, _header, _infer_bytes, _normalize_upload_result, _upload_picker, display_model_label, model_options, selected_model
 
 BODY_LOCATIONS = ["Head and face", "Scalp", "Neck", "Chest", "Back", "Abdomen", "Arms", "Hands", "Legs", "Feet", "Other", "Unspecified"]
 AGE_RANGES = ["Not provided", "Prefer not to answer", "Unknown", "Under 18", "18–29", "30–44", "45–59", "60–74", "75 or older"]
@@ -126,7 +126,7 @@ def new_research_examination():
     analyze=st.button("Run existing production inference",type="primary",key="v3_run_inference")
     if analyze:
         try:
-            with st.spinner("Running the registry-selected model locally…"):
+            with st.spinner("Running the selected research candidate locally…"):
                 result=_infer_bytes(data,uploaded.name,"Automatic best available")
             st.session_state.v3_current_result=result; st.session_state.v3_image_bytes=data
             st.session_state.v3_quality=q; st.session_state.v3_morphology=None; st.session_state.v3_color_texture=None
@@ -139,7 +139,7 @@ def new_research_examination():
     st.info("Changing, bleeding, non-healing, symptomatic, or otherwise concerning lesions should be assessed by a qualified professional. A benign model label does not rule out skin cancer.")
     probs=pd.DataFrame([{"Category":CLASS_NAMES[c],"Code":c.upper(),"Model score":result["probabilities"][c]} for c in CLASS_CODES])
     st.plotly_chart(px.bar(probs.sort_values("Model score"),x="Model score",y="Category",orientation="h",range_x=[0,1]),use_container_width=True)
-    st.write(f"Model version: `{result.get('model_version','Unavailable')}` · {result.get('calibration_status','Unavailable')}")
+    st.write(f"Selected research model: {display_model_label(result.get('model_name',''))} · {result.get('calibration_status','Unavailable')}")
     top=result.get("top_three",[])
     if top:
         st.markdown("**Ranked alternatives (model output, not clinician differential):** " + " · ".join(f"{x['name']} ({x['probability']:.1%})" for x in top))
@@ -168,8 +168,8 @@ def new_research_examination():
             st.image(ct["hog_visualization"],caption="HOG visualization",use_container_width=True)
     with st.expander("Optional sequential model consensus"):
         options=list(model_options())
-        chosen=st.multiselect("Choose available models to compare (runs sequentially)",options,default=[x for x in [selected_model().get("name"),"mobilenetv3","xgboost_deep"] if x in options],key="v3_consensus_models")
-        if st.button("Compare selected models",key="v3_consensus_run"):
+        chosen=st.multiselect("Choose research candidates to compare (runs sequentially)",options,default=[x for x in [selected_model().get("name"),"mobilenetv3","xgboost_deep"] if x in options],format_func=display_model_label,key="v3_consensus_models")
+        if st.button("Compare selected candidates",key="v3_consensus_run"):
             st.session_state.v3_consensus=_agreement_for(data,uploaded.name,chosen,result["image_sha256"])
         cons=st.session_state.get("v3_consensus")
         if cons and cons.get("rows"):
@@ -181,8 +181,8 @@ def new_research_examination():
             m[4].metric("Pairwise top disagreement",f"{stats['pairwise_top_class_disagreement']:.1%}")
             m[5].metric("Pairwise total variation",f"{stats['pairwise_total_variation']:.3f}")
             st.dataframe(pd.DataFrame([{k:v for k,v in row.items() if k!="probabilities"}|{f"p_{c}":row["probabilities"][c] for c in CLASS_CODES} for row in cons["rows"]]),hide_index=True,use_container_width=True)
-            st.plotly_chart(px.bar(pd.DataFrame([{"class":c,"mean score":p} for c,p in stats["mean_probability"].items()]),x="class",y="mean score",range_y=[0,1],title="Unweighted mean across selected models"),use_container_width=True)
-            st.caption("Scores across related models are correlated; the mean is descriptive, not a new calibrated ensemble. The registry weights are not changed.")
+            st.plotly_chart(px.bar(pd.DataFrame([{"class":c,"mean score":p} for c,p in stats["mean_probability"].items()]),x="class",y="mean score",range_y=[0,1],title="Average across selected candidates"),use_container_width=True)
+            st.caption("Scores across related candidates may be correlated; the average is descriptive and not a separately calibrated output.")
     consent=st.checkbox("I consent to store this anonymous case history and research result locally.",value=False,key="v3_save_consent")
     image_consent=st.checkbox("Separately consent to storing the uploaded image in the local case folder.",value=False,key="v3_image_storage_consent")
     if st.button("Save examination with consent",key="v3_save_exam",disabled=not consent):
@@ -463,7 +463,7 @@ def case_management():
             with st.expander(f"{lesion['lesion_id']} · {lesion['location']}"):
                 st.write(lesion.get("notes",""))
                 exams=[x for x in case["examinations"] if x["lesion_id"]==lesion["lesion_id"]]
-                st.dataframe(pd.DataFrame([{ "examination_id":e["examination_id"],"created_at":e["created_at"],"image_hash":e["image_sha256"],"image_stored":bool(e["image_path"]),"prediction":e["output"].get("predicted_code"),"model":e["output"].get("model_name")} for e in exams]),hide_index=True)
+                st.dataframe(pd.DataFrame([{ "examination_id":e["examination_id"],"created_at":e["created_at"],"image_hash":e["image_sha256"],"image_stored":bool(e["image_path"]),"prediction":e["output"].get("predicted_code"),"model":display_model_label(e["output"].get("model_name",""))} for e in exams]),hide_index=True)
         st.subheader("Independent reviewer notes")
         exam_ids=[e["examination_id"] for e in case["examinations"]]
         if exam_ids:
@@ -534,7 +534,7 @@ def explanation_capabilities():
     import importlib.util
     result=_current_result()
     if not result:return
-    _header("Advanced Evidence and Explainability","Existing Grad-CAM views remain available with a compatible CNN. Other explanations are dependency- and architecture-gated.")
+    _header("Advanced Evidence and Explainability","Saved model explanation views are available when supported. Internal architecture details are withheld.")
     st.write("Existing Grad-CAM and Grad-CAM++ are available in the prediction result's Explainable AI tab.")
     if not importlib.util.find_spec("shap"):
         st.info("SHAP is unavailable because the optional package is not installed. No online API or fabricated SHAP values are used.")
@@ -544,7 +544,7 @@ def explanation_capabilities():
     method=st.selectbox("On-demand explanation method",["Integrated Gradients","Saliency map","Occlusion sensitivity"],key="v3_explain_method")
     model_names=[name for name,path in model_options(include_ensemble=False).items() if path.suffix==".keras"]
     if not model_names: st.info("No saved differentiable neural model is available."); return
-    model_name=st.selectbox("Saved neural model",model_names,index=model_names.index("cnn") if "cnn" in model_names else 0,key="v3_explain_model")
+    model_name=st.selectbox("Saved research model",model_names,index=model_names.index("cnn") if "cnn" in model_names else 0,format_func=display_model_label,key="v3_explain_model")
     result=st.session_state.get("v3_current_result") or st.session_state.get("v2_last_result") or {}
     code=st.selectbox("Target class score",CLASS_CODES,index=CLASS_CODES.index(result.get("predicted_code","nv")) if result.get("predicted_code") in CLASS_CODES else 0,key="v3_explain_target")
     if st.button("Generate selected explanation",key="v3_explain_run"):
@@ -557,7 +557,7 @@ def explanation_capabilities():
             image=np.asarray(Image.fromarray(rgb).resize((size[1],size[0])),dtype=np.float32)
             fn={"Integrated Gradients":integrated_gradients,"Saliency map":saliency_map,"Occlusion sensitivity":occlusion_sensitivity}[method]
             heat=fn(model,image,CLASS_CODES.index(code)); st.session_state.v3_explanation={"heat":heat,"rgb":rgb,"method":method,"model":model_name,"class":code}
-        except Exception as exc: st.warning(f"This explanation is unavailable for the selected saved model: {exc}")
+        except Exception: st.warning("This explanation is unavailable for the selected research model. Internal details are withheld.")
     exp=st.session_state.get("v3_explanation")
     if exp:
         import cv2

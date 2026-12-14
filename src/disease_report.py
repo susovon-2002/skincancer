@@ -70,7 +70,7 @@ def _charts(evaluation: dict, result: dict) -> list[tuple[str,bytes]]:
     if evaluation.get("dataset_distribution"):
         fig,ax=plt.subplots(figsize=(8,3.4)); codes=list(CLASS_CODES)
         ax.barh([CLASS_NAMES[c] for c in codes][::-1],[evaluation["dataset_distribution"].get(c,0) for c in codes][::-1],color="#103B51")
-        ax.set_xlabel("Images in saved dataset audit"); ax.set_title("HAM10000 dataset class distribution"); fig.tight_layout()
+        ax.set_xlabel("Images in saved reference audit"); ax.set_title("Reference category distribution"); fig.tight_layout()
         buf=BytesIO(); fig.savefig(buf,format="png",dpi=130); plt.close(fig); outputs.append(("Dataset label distribution",buf.getvalue()))
     return outputs
 
@@ -94,7 +94,7 @@ def build_reports(*, exam: dict, evaluation: dict, knowledge: dict,
         "One-versus-rest ROC · saved held-out test predictions":"roc",
         "One-versus-rest precision-recall · saved test predictions":"precision_recall",
         "One-versus-rest calibration · saved test probabilities":"calibration",
-        "HAM10000 dataset class distribution":"dataset_distribution",
+        "Reference category distribution":"dataset_distribution",
     }
     # PDF
     buffer=BytesIO(); styles=getSampleStyleSheet()
@@ -111,7 +111,7 @@ def build_reports(*, exam: dict, evaluation: dict, knowledge: dict,
     story=[Spacer(1,1.0*inch),para("DermaScan AI", "DSBrand"),para("AI-generated research examination report","Heading2"),
            para("Educational and research use only · Not a clinical diagnosis or diagnostic certificate","Italic"),Spacer(1,.3*inch),
            para(f"Examination: {exam.get('examination_id','Unavailable')}"),para(f"Image: {exam.get('filename','Unavailable')}"),
-           para(f"Selected model: {result.get('model_name','Unavailable')}"),PageBreak()]
+           para("Selected research model: internal identifier withheld"),PageBreak()]
     for section in sections:
         story.append(para(f"SECTION {section['number']} — {section['title']}","DSSection"))
         story.extend(para("• "+item,"DSBullet") for item in section.get("items",[]))

@@ -96,14 +96,7 @@ def build_report_sections(exam: dict, evaluation: dict, knowledge: dict,
     confidence_threshold, margin_threshold, entropy_fraction = summarize_uncertainty.__defaults__
     patient_items = history_items(history) or ["No patient-reported history was provided."]
     missing_items = missing_information_items(history)
-    actual_di = ham.get("dx")
-    actual_code = str(actual_di).lower() if actual_di else ""
-    ham_lines = ([f"Exact local dataset image match: {ham.get('image_id')} (SHA-256 and filename verified).",
-                  f"Dataset lesion ID: {ham.get('lesion_id', 'Unavailable')}.",
-                  f"Dataset age: {_value(ham.get('age'), 'years')}; sex: {ham.get('sex') or 'Unavailable'}; anatomical location: {ham.get('localization') or 'Unavailable'}.",
-                  f"Dataset reference diagnosis method: {ham.get('dx_type', 'Unavailable')}.",
-                  f"Dataset reference label: {CLASS_NAMES.get(actual_code, actual_code.upper() or 'Unavailable')} (ground truth; separate from model output)."] if ham else [
-                  "No exact local HAM10000 image match was established; no dataset ground truth or demographic metadata is attached."])
+    ham_lines = ["Reference-record details are withheld from the displayed report and are not classifier inputs."]
     category_score = _value(result.get("probability"), "model score")
     precision = _value(e.get("precision")) if e.get("available") else "Unavailable"
     recall = _value(e.get("recall")) if e.get("available") else "Unavailable"
@@ -127,7 +120,7 @@ def build_report_sections(exam: dict, evaluation: dict, knowledge: dict,
       {"number":"01","title":"Examination Information","items":[
         f"Examination ID: {exam.get('examination_id','Unavailable')}", f"Recorded model timestamp: {timestamp}",
         f"Image filename: {exam.get('filename','Unavailable')}", f"Image resolution: {meta.get('width','Unavailable')} × {meta.get('height','Unavailable')} pixels",
-        f"Selected model: {result.get('model_name','Unavailable')} · version {result.get('model_version','Unavailable')}",
+        "Selected research model: internal identifier withheld.",
         f"Inference time: {_value(result.get('elapsed_seconds'),'seconds')} · full scan: {_value(result.get('total_analysis_seconds'),'seconds')}", *ham_lines]},
       {"number":"02","title":"Primary AI Classification","items":[
         ("Unable to classify this image reliably." if result.get("uncertain") else f"Highest-scoring category: {name} ({str(code).upper() if code else 'Unavailable'})."),
@@ -166,7 +159,7 @@ def build_report_sections(exam: dict, evaluation: dict, knowledge: dict,
         f"Top classification: {name} at {category_score}.", f"Alternatives: {alternatives}.",
         f"Top-two score margin: {_value(margin)}; predictive entropy: {_value(entropy,'nats')}.",
         f"Model agreement: {agreement}.",
-        f"Supported explanation: {'heatmap from '+str((exam.get('explanation') or {}).get('model'))+'; indicates model sensitivity only' if exam.get('explanation') else 'unavailable'}.",
+        f"Supported explanation: {'heatmap available; indicates model sensitivity only' if exam.get('explanation') else 'unavailable'}.",
         "An attention map does not identify cancer tissue or prove medical relevance."]},
       {"number":"10","title":"Accuracy and Disease-Specific Performance","items":[
         (f"Held-out test accuracy: {_value(full_metrics.get('accuracy'))}; {explain_metric('accuracy')}" if evaluation.get('available') else "Overall test accuracy unavailable — "+evaluation.get('reason','')),
@@ -189,7 +182,7 @@ def build_report_sections(exam: dict, evaluation: dict, knowledge: dict,
         f"Calibration: {result.get('calibration_status','Unavailable')}; model agreement: {agreement}.",
         f"Existing rejection conditions: top score < {confidence_threshold:.2f}, margin < {margin_threshold:.2f}, or normalized entropy > {entropy_fraction:.2f}; observed reasons: {', '.join((result.get('uncertainty_details') or {}).get('reasons',[])) or 'none'}.",
         f"Existing rejection status: {'triggered' if result.get('uncertain') else 'not triggered'}; thresholds and model scores were not changed.",
-        "HAM10000 cohort performance may not generalize beyond the dermoscopic dataset or acquisition conditions.",
+        "Cohort performance may not generalize beyond the source images or acquisition conditions.",
         "A benign model label cannot rule out skin cancer; ordinary smartphone images may be outside the model's validated domain."]},
       {"number":"14","title":"General Professional Assessment Guidance","items":[
         knowledge.get("professional_assessment","A qualified professional can assess a concerning lesion."),
